@@ -25,7 +25,7 @@ commits, not ours. The maintainer research is in `docs/`.
 
 ## Hardware
 
-Tested on four ThinkPad T14 Gen 2a AMD units (Synaptics TM3471-030, PnP
+Tested on seven ThinkPad T14 Gen 2a AMD units (Synaptics TM3471-030, PnP
 `LEN2073`), with different pad firmware and BIOS:
 
 | Machine | CPU | BIOS | Pad firmware | Kernels | Suspend | Reported by |
@@ -34,6 +34,9 @@ Tested on four ThinkPad T14 Gen 2a AMD units (Synaptics TM3471-030, PnP
 | 20XLS08R00 | Ryzen 7 PRO 5850U | R1MET65W (1.35) | id 3418235 | 7.2.5-omarchy, 7.2.8-9-omarchy | s2idle | this repo |
 | 20XLS0A300 | not reported | R1MET64W (1.34) | id 3942087 | 7.2.5-omarchy | S3 | [@echennells](https://github.com/omacom/omarchy/pull/12055#issuecomment-5988598947) |
 | 20XLS0910Q | Ryzen 5 5650U | R1MET65W (1.35) | id 3942087 (X1 Carbon glass pad, FRU 01LX660) | linux-cachyos-lts 6.18.55, linux-cachyos 7.3.1 | S3 | [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3) |
+| 20XK006BUS | Ryzen 7 PRO 5850U | R1MET65W (1.35) | id 3942087 | Fedora 44, 7.3.4-200.fc44 | works, mode not reported | [#4](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/4) |
+| 20XLS2DC00 | Ryzen 7 PRO 5850U | R1MET65W (1.35) | not reported | Arch, 7.3.5.arch1-1 | not reported | [#6](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/6) |
+| 20XLS0BP00 | not reported | not reported | id 3418235 | NixOS, 7.3.5 (0001 to 0004 ported into the system config) | works | [@kriive in #3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3#issuecomment-7043586493) |
 
 The firmware id is `rmi4-00/firmware_id` in sysfs once the pad is on RMI4
 (the first three log the same PS/2 string, 10.32, before the switch, so it
@@ -51,6 +54,16 @@ a BIOS settings change, after kernel updates) come up with a lag at the
 start of every touch and scrolls read as pinches, with this package's
 modules loaded and nothing in the kernel log to tell them from a good
 boot. That is open in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3).
+The fifth row is the first 20XK (the 20XL's sibling machine type), on
+Fedora with `psmouse.synaptics_intertouch=1` because psmouse is built in
+there (see below). The sixth is Arch with the AUR package; the owner reports
+that the random pad freezes they had on PS/2 are gone. The seventh runs the
+patches ported into a NixOS configuration. It shows the same bad state as
+the fourth row, with kernel logs identical to the millisecond on good and
+bad boots, and it can be provoked on demand by reloading psmouse; a single
+suspend and resume clears it every time. That points at the RMI4
+configuration pass running too soon after psmouse's PS/2 reset at probe
+time, the boot-time counterpart of what 0002 fixes at resume.
 
 Anything with the same shape should work: an AMD FCH SMBus controller
 (`1022:790b`) whose ACPI `SMB0001` device describes the second port with an
@@ -65,6 +78,8 @@ Other machines reported working:
 |---|---|---|---|---|---|
 | T14 Gen 1 AMD (20UD001AMH) | Ryzen 7 PRO 4750U | R1BET87W (1.56) | Synaptics TM3471-020, `LEN2064`, firmware id 3972349 | Fedora 44, 7.2.9-201.fc44 | [#1](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/1) |
 | E495 | Ryzen 5 3500U | not reported | Synaptics TM3471-020 (replacement part), `LEN205d`, firmware id 3972349 | AnduinOS 2.0.4, 7.0.0-38-generic and 7.0.0-42-generic | [#2](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/2) |
+| L14 Gen 1 AMD | not reported | not reported | Synaptics TM3471-020, `LEN0411`, firmware id 3972349 | Ubuntu, 7.0.0-42-generic | [#5](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/5) |
+| E595 (20NFCTO1WW) | Ryzen 7 3700U | R11ET51W (1.31) | Synaptics TM3471-020, `LEN205c`, firmware id 3972349 | Fedora 45, 7.3.6-300.fc45 | [#7](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/7) |
 
 The T14 Gen 1 AMD run was on 0.2.2, before `LEN2064` was on the allowlist (0005, from
 0.2.3), and Fedora builds psmouse into the kernel, so it used only 0001 and
@@ -84,6 +99,24 @@ doze list and does not need to be: at the firmware's default doze settings
 pad is a replacement part; its board and firmware ids match an
 [earlier E495 report](https://lore.kernel.org/linux-input/be58d0e5-feb0-46e1-b43e-e873de461802@carsten-raddatz.de/) on linux-input, which stopped at `SMbus
 companion is not ready yet` for want of Host Notify.
+
+`LEN0411` (L14 Gen 1 AMD) has been on mainline's SMBus allowlist all
+along, so on that machine only 0001 is missing; the report shows psmouse
+giving up with `SMbus companion is not ready yet` until the patched
+`i2c-piix4` loads, then attaching on its retry. Two-finger reports came at
+about 70 Hz against 40 Hz on PS/2, and the TrackPoint at 100 Hz. Building
+against a 7.0 kernel tree (`tools/refresh-sources.sh v7.0`) needs
+`drivers/input/mouse/hgpk.h` added to `tools/sources.list`, since 7.0's
+`psmouse-base.c` still includes it.
+
+The E595 is the same pad and firmware as the E495 under a different PnP ID,
+`LEN205c`, which is not on the allowlist yet, so it ran with
+`psmouse.synaptics_intertouch=1` (psmouse is built in on Fedora anyway).
+Two-finger reports came every 14.5 ms against 24.9 ms on PS/2, the
+TrackPoint worked on the pass-through, and S3 worked. The reporter saw the
+firmware sometimes flag the second finger as `MT_TOOL_PALM` about 130 ms
+after it lands, which makes libinput drop it and turns the scroll into
+pointer motion.
 
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
 unused: 0003 to 0006 and the backports do not take effect, and the pad needs
