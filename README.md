@@ -90,6 +90,19 @@ unused: 0003 to 0006 and the backports do not take effect, and the pad needs
 `psmouse.synaptics_intertouch=1` on the kernel command line. Fedora's DKMS
 also installs into `/extra` rather than `/updates`; both work.
 
+## Known issues
+
+**The TrackPoint occasionally stops responding.** Seen on the T14 Gen 2a on
+2026-11-11 and 2026-12-01 (and probably 2026-10-16). During normal use, the TrackPoint and
+its buttons stop with no kernel message; the touchpad keeps working. The
+pad's PS/2 pass-through (RMI4 F03) stops forwarding in both directions:
+commands to the TrackPoint get no reply. **Workaround: suspend and resume**,
+which brings it back. The trigger is not yet known; see
+[research/trackpoint-dropout](research/trackpoint-dropout/NOTES.md) and the
+[plan for catching it](research/trackpoint-dropout/TRACKPOINT-DROP-FLIGHT-RECORDER-PLAN.md).
+If you see this, please open an issue with the time it happened and
+`journalctl -k -b -o short-monotonic | grep -E 'rmi4|psmouse|piix4'`.
+
 ## Install
 
 Arch Linux (and Omarchy), with the headers for your kernel installed

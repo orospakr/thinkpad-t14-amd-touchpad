@@ -1,0 +1,79 @@
+Tue Dec  1 10:02:20 PM EST 2026
+7.2.15-1-omarchy
+ 22:02:20 up 26 days,  2:05,  2 users,  load average: 3.34, 1.82, 1.63
+--- serio
+/sys/bus/serio/devices/serio0: i8042 KBD port proto= drv=atkbd
+/sys/bus/serio/devices/serio1: i8042 AUX port proto=SynSMBus drv=psmouse
+/sys/bus/serio/devices/serio2: RMI4 PS/2 pass-through proto=TPPS/2 drv=psmouse
+--- serio2 attrs
+rate=100
+resolution=200
+resetafter=5
+resync_time=0
+sensitivity=128
+press_to_select=0
+--- power
+/sys/bus/serio/devices/serio2: unsupported wakeup=cat: /sys/bus/serio/devices/serio2/power/wakeup: No such file or directory
+/sys/bus/rmi4/devices/rmi4-00: unsupported wakeup=cat: /sys/bus/rmi4/devices/rmi4-00/power/wakeup: No such file or directory
+/sys/bus/i2c/devices/11-002c: unsupported wakeup=cat: /sys/bus/i2c/devices/11-002c/power/wakeup: No such file or directory
+--- input devices
+N: Name="Synaptics TM3471-030"
+P: Phys=rmi4-00/input0
+S: Sysfs=/devices/pci0000:00/0000:00:14.0/i2c-11/11-002c/rmi4-00/input/input18
+U: Uniq=
+H: Handlers=event14 mouse0 
+B: PROP=5
+B: EV=b
+B: KEY=e420 10000 0 0 0 0
+B: ABS=6f3800001000003
+--
+N: Name="TPPS/2 Elan TrackPoint"
+P: Phys=rmi4-00.fn03/serio0/input0
+S: Sysfs=/devices/pci0000:00/0000:00:14.0/i2c-11/11-002c/rmi4-00/rmi4-00.fn03/serio2/input/input19
+U: Uniq=
+H: Handlers=event15 mouse1 
+B: PROP=21
+B: EV=7
+B: KEY=70000 0 0 0 0
+B: REL=3
+--- kernel log (input-related, this boot)
+2026-11-05T19:56:41-05:00 gondolin kernel: serio: i8042 KBD port at 0x60,0x64 irq 1
+2026-11-05T19:56:41-05:00 gondolin kernel: serio: i8042 AUX port at 0x60,0x64 irq 12
+2026-11-05T19:56:41-05:00 gondolin kernel: input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input4
+2026-11-05T19:56:42-05:00 gondolin kernel: psmouse: loading out-of-tree module taints kernel.
+2026-11-05T19:56:42-05:00 gondolin kernel: psmouse: module verification failed: signature and/or required key missing - tainting kernel
+2026-11-05T19:56:42-05:00 gondolin kernel: piix4_smbus 0000:00:14.0: SMBus Host Controller at 0xb00, revision 0
+2026-11-05T19:56:42-05:00 gondolin kernel: piix4_smbus 0000:00:14.0: Using register 0x02 for SMBus port selection
+2026-11-05T19:56:42-05:00 gondolin kernel: piix4_smbus 0000:00:14.0: Auxiliary SMBus Host Controller at 0xb20
+2026-11-05T19:56:42-05:00 gondolin kernel: piix4_smbus 0000:00:14.0: ASF SMBus slave (SMB0001) at 0x0b20, GSI IRQ 7 (level/low)
+2026-11-05T19:56:42-05:00 gondolin kernel: piix4_smbus 0000:00:14.0: SMBus Host Notify enabled via ASF (IRQ 7)
+2026-11-05T19:56:43-05:00 gondolin kernel: psmouse serio1: synaptics: queried max coordinates: x [..5678], y [..4694]
+2026-11-05T19:56:43-05:00 gondolin kernel: psmouse serio1: synaptics: queried min coordinates: x [1266..], y [1162..]
+2026-11-05T19:56:43-05:00 gondolin kernel: psmouse serio1: synaptics: Trying to set up SMBus access
+2026-11-05T19:56:43-05:00 gondolin kernel: rmi4_smbus 11-002c: registering SMbus-connected sensor
+2026-11-05T19:56:43-05:00 gondolin kernel: rmi4_f01 rmi4-00.fn01: found RMI device, manufacturer: Synaptics, product: TM3471-030, fw id: 3418235
+2026-11-05T19:56:43-05:00 gondolin kernel: rmi4_physical rmi4-00: rmi_read_register_desc: Register 9 has 0 size, ignoring it
+2026-11-05T19:56:43-05:00 gondolin kernel: rmi4_physical rmi4-00: rmi_read_register_desc: Failed to parse register 10 descriptor, ignoring it
+2026-11-05T19:56:43-05:00 gondolin kernel: input: Synaptics TM3471-030 as /devices/pci0000:00/0000:00:14.0/i2c-11/11-002c/rmi4-00/input/input18
+2026-11-05T19:56:43-05:00 gondolin kernel: serio: RMI4 PS/2 pass-through port at rmi4-00.fn03
+2026-11-05T19:56:43-05:00 gondolin kernel: psmouse serio2: trackpoint: Elan TrackPoint firmware: 0x12, buttons: 3/3
+2026-11-05T19:56:43-05:00 gondolin kernel: input: TPPS/2 Elan TrackPoint as /devices/pci0000:00/0000:00:14.0/i2c-11/11-002c/rmi4-00/rmi4-00.fn03/serio2/input/input19
+2026-11-05T22:12:09-05:00 gondolin kernel: atkbd serio0: Disabling IRQ1 wakeup source to avoid platform firmware bug
+2026-11-09T21:45:22-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-10T21:07:02-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-10T21:29:29-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-11T22:45:34-05:00 gondolin kernel: psmouse serio2: Failed to disable mouse on rmi4-00.fn03/serio0
+2026-11-14T20:33:55-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-25T22:40:10-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-26T18:36:11-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-26T21:43:30-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-26T21:59:51-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-27T22:40:07-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-28T16:14:13-05:00 gondolin kernel: rmi4_physical rmi4-00: Failed to read irqs, code=-6
+2026-11-28T16:15:05-05:00 gondolin kernel: rmi4_physical rmi4-00: Failed to read irqs, code=-6
+2026-11-30T18:48:05-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-30T20:00:42-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+2026-11-30T21:36:15-05:00 gondolin kernel: rmi4_f12 rmi4-00.fn12: Failed to read object data. Code: -6.
+IDLE - touch nothing: irq7_delta=0 trackpoint_events=0 touchpad_events=0
+TRACKPOINT ONLY - push it around: irq7_delta=0 trackpoint_events=0 touchpad_events=0
+TOUCHPAD ONLY - move a finger: irq7_delta=1448 trackpoint_events=0 touchpad_events=2379

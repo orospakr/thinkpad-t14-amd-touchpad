@@ -1,0 +1,7 @@
+mark=2026-12-01 22:06:06
+rmi debug_flags was 0
+writing sensitivity=128 to serio2
+/home/andrew/Work/tries/2026-08-20-thinkpad-t14-trackpad-piix4-asf-amd-cezanne/research/trackpoint-dropout/probe-step1.sh: line 29: echo: write error: Input/output error
+write FAILED rc=1
+irq7 delta during command exchange (hands off): 3
+after probe, TP push: irq7_delta=0 trackpoint_events=0 touchpad_events=0
