@@ -136,6 +136,21 @@ which brings it back. The trigger is not yet known; see
 If you see this, please open an issue with the time it happened and
 `journalctl -k -b -o short-monotonic | grep -E 'rmi4|psmouse|piix4'`.
 
+**A burst of fast three-finger swipes can stop the pad and TrackPoint.**
+Reported on a T14 Gen 1 AMD with pad firmware 2867793
+([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)),
+reproducible there every time. One read from the pad right after a Host
+Notify fails (`rmi4_physical rmi4-00: Failed to read irqs, code=-6`) and the
+pad never notifies again, although it still answers SMBus reads. Not seen on
+the T14 Gen 2a so far: the same error has appeared there without
+consequences. **Workaround: rebind psmouse to the pad**, which resets it
+without reloading any modules:
+
+```
+sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/unbind'
+sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/bind'
+```
+
 ## Install
 
 Arch Linux (and Omarchy), with the headers for your kernel installed
