@@ -56,7 +56,7 @@ modules loaded and nothing in the kernel log to tell them from a good
 boot. That is open in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3).
 The fifth row is the first 20XK (the 20XL's sibling machine type), on
 Fedora with `psmouse.synaptics_intertouch=1` because psmouse is built in
-there (see below). The sixth is Arch with the AUR package; the owner reports
+there (see below). The sixth is Arch with the 0.2.4-1 package; the owner reports
 that the random pad freezes they had on PS/2 are gone. The seventh runs the
 patches ported into a NixOS configuration. It shows the same bad state as
 the fourth row, with kernel logs identical to the millisecond on good and
