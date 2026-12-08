@@ -113,10 +113,12 @@ The E595 is the same pad and firmware as the E495 under a different PnP ID,
 `LEN205c`, which is not on the allowlist yet, so it ran with
 `psmouse.synaptics_intertouch=1` (psmouse is built in on Fedora anyway).
 Two-finger reports came every 14.5 ms against 24.9 ms on PS/2, the
-TrackPoint worked on the pass-through, and S3 worked. The reporter saw the
-firmware sometimes flag the second finger as `MT_TOOL_PALM` about 130 ms
-after it lands, which makes libinput drop it and turns the scroll into
-pointer motion.
+TrackPoint worked on the pass-through, and S3 worked. Some two-finger
+scrolls turned into pointer motion. The reporter first blamed the firmware's
+palm flag, but [replaying recordings through libinput](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/7#issuecomment-7513772450)
+showed that the lower finger lands in libinput's bottom software button area.
+This happens just as often on PS/2, and goes away with the clickfinger click
+method. It is not caused by the RMI4 driver.
 
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
 unused: 0003 to 0006 and the backports do not take effect, and the pad needs
