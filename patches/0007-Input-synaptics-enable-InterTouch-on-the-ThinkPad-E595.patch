@@ -1,0 +1,43 @@
+From 054cdc526241ec9297950e86c02607ce20e5acfa Mon Sep 17 00:00:00 2001
+From: sa20001 <25508578+sa20001@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 11:03:43 +0100
+Subject: [PATCH] Input: synaptics - enable InterTouch on the ThinkPad E595
+
+The ThinkPad E595 carries the same Synaptics TM3471-020 (board id 3471,
+firmware id 3972349) as the E495, under the PnP ID LEN205c. It supports
+RMI4 over SMBus but is not on the allowlist, so it stays on PS/2 unless
+psmouse.synaptics_intertouch=1 is given.
+
+With i2c-piix4 offering Host Notify through the ASF target block, an
+E595 (20NFCTO1WW, Ryzen 7 3700U, BIOS 1.33) attaches as rmi4_smbus,
+reports two-finger frames every 14.4 ms instead of every 24.2 ms on
+PS/2 (medians over 985 and 670 frames), keeps the TrackPoint on the F03
+pass-through, and survives S3 suspend/resume. Replayed through libinput
+1.32, 102 two-finger scrolls over RMI4 produce no pinch.
+
+Fedora builds psmouse into the kernel, so this was tested with
+psmouse.synaptics_intertouch=1 rather than with the new entry. Once
+SMBus setup starts, both take the same path.
+
+Add the ID next to the E495's. Where the adapter does not offer Host
+Notify, psmouse_smbus_init() still refuses the companion and the pad
+stays on PS/2, so the entry is inert there.
+
+Link: https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/7
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: sa20001 <25508578+sa20001@users.noreply.github.com>
+---
+ drivers/input/mouse/synaptics.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/input/mouse/synaptics.c b/drivers/input/mouse/synaptics.c
+index d4edb03..fa14759 100644
+--- a/drivers/input/mouse/synaptics.c
++++ b/drivers/input/mouse/synaptics.c
+@@ -194,2 +194,3 @@ static const char * const smbus_pnp_ids[] = {
+ 	"LEN2068", /* T14 Gen 1 */
++	"LEN205c", /* E595 */
+ 	"LEN205d", /* E495 */
+-- 
+2.56.1
+
