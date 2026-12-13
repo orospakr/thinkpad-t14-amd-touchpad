@@ -11,14 +11,14 @@ stock ones:
 |---|---|---|
 | `i2c-piix4` | 0001 | The AMD FCH SMBus controller gains SMBus Host Notify through its ASF target block (ACPI `SMB0001`). Without it psmouse cannot use the SMBus path at all. |
 | `rmi_smbus` | 0002 | After suspend the pad was reconfigured too soon after the PS/2 reset psmouse sends at resume, leaving it at 80 Hz or with a jump on the first touch. A 300 ms settle fixes both. |
-| `psmouse` | 0003 to 0006 | Sets the F01 doze interval Lenovo's Windows driver uses (short taps and two-finger touches were missed at the default), and adds `LEN2073` (Gen 2 AMD), `LEN2064` (Gen 1 AMD) and `LEN205d` (E495) to the SMBus allowlist. |
+| `psmouse` | 0003 to 0007 | Sets the F01 doze interval Lenovo's Windows driver uses (short taps and two-finger touches were missed at the default), and adds `LEN2073` (Gen 2 AMD), `LEN2064` (Gen 1 AMD), `LEN205d` (E495) and `LEN205c` (E595) to the SMBus allowlist. |
 | `psmouse` | backports 0101, 0102 | Two mainline fixes that Omarchy's `linux-omarchy` already ships, carried so that installing this package does not drop them: a use-after-free when a byte arrives during protocol disconnect, and signed coordinates in `focaltech.c`. See [Known gap](#known-gap-patches-the-distribution-kernel-carries-in-these-files). |
 
 On PS/2 the pad reports at 80 Hz single-finger and about 40 Hz with two
 fingers; over SMBus it reports every 15 ms with two-finger gestures intact
 and the TrackPoint still on its PS/2 pass-through.
 
-Patches 0001 to 0006 are written for upstream and carried here until they
+Patches 0001 to 0007 are written for upstream and carried here until they
 land; see [Carried patches](#carried-patches) for where each one stands and
 when it goes away. The backports in `patches/backports/` are mainline
 commits, not ours. The maintainer research is in `docs/`.
@@ -110,8 +110,10 @@ against a 7.0 kernel tree (`tools/refresh-sources.sh v7.0`) needs
 `psmouse-base.c` still includes it.
 
 The E595 is the same pad and firmware as the E495 under a different PnP ID,
-`LEN205c`, which is not on the allowlist yet, so it ran with
-`psmouse.synaptics_intertouch=1` (psmouse is built in on Fedora anyway).
+`LEN205c`. The reporter added it to the allowlist as 0007
+([#9](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/9), on master but not in a
+release yet). It was tested with `psmouse.synaptics_intertouch=1` instead,
+since psmouse is built in on Fedora; both take the same path.
 Two-finger reports came every 14.5 ms against 24.9 ms on PS/2, the
 TrackPoint worked on the pass-through, and S3 worked. Some two-finger
 scrolls turned into pointer motion. The reporter first blamed the firmware's
@@ -121,7 +123,7 @@ This happens just as often on PS/2, and goes away with the clickfinger click
 method. It is not caused by the RMI4 driver.
 
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
-unused: 0003 to 0006 and the backports do not take effect, and the pad needs
+unused: 0003 to 0007 and the backports do not take effect, and the pad needs
 `psmouse.synaptics_intertouch=1` on the kernel command line. Fedora's DKMS
 also installs into `/extra` rather than `/updates`; both work.
 
@@ -217,6 +219,7 @@ not posted anywhere and are covered under
 | 0004 `Input: synaptics:` enable InterTouch on the ThinkPad T14/P14s Gen 2 AMD (`LEN2073`) | linux-input | Not yet posted; goes last, after 0001 is in, because `LEN2073` alone was tried in March 2026 and did nothing. | Merged, together with a kernel that satisfies 0001. |
 | 0005 `Input: synaptics:` re-enable InterTouch on the ThinkPad T14/P14s Gen 1 AMD (`LEN2064`) | linux-input | Not yet posted; goes with 0004. Mainline added `LEN2064` in 2022 (e4ce4d3a939d) and removed it (2fd003ee8ade) because Host Notify was unavailable, which 0001 supplies. | Merged, together with a kernel that satisfies 0001. |
 | 0006 `Input: synaptics:` enable InterTouch on the ThinkPad E495 (`LEN205d`) | linux-input | Not yet posted; goes with 0004 and 0005. An [E495 report on linux-input](https://lore.kernel.org/linux-input/be58d0e5-feb0-46e1-b43e-e873de461802@carsten-raddatz.de/) in August 2026 stopped at "SMbus companion is not ready yet", the missing Host Notify that 0001 supplies. | Merged, together with a kernel that satisfies 0001. |
+| 0007 `Input: synaptics:` enable InterTouch on the ThinkPad E595 (`LEN205c`) | linux-input | Not yet posted; goes with 0004 to 0006. Same pad and firmware as the E495; contributed by @sa20001 in [#9](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/9). | Merged, together with a kernel that satisfies 0001. |
 
 The whole package is retired once a stock Omarchy or Arch kernel drives the
 pad over SMBus on its own: with the package removed,
@@ -257,7 +260,7 @@ kernel unless this package carries it too. CI lists those patches.
 
 Omarchy's `linux-omarchy` carries two psmouse hunks in `0560-input.patch`,
 both mainline commits. They are carried here as backports, applied after
-0001 to 0006, so installing the package drops neither:
+0001 to 0007, so installing the package drops neither:
 
 | Backport | Mainline commit | What it fixes |
 |---|---|---|
