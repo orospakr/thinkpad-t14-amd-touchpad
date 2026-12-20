@@ -155,6 +155,25 @@ sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/unbind'
 sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/bind'
 ```
 
+**The pad and TrackPoint can stop together, and suspend then fails.**
+Reported on an E595 (pad firmware 3972349) and an L15 Gen 2 AMD (`LEN0418`,
+TM3471-040, firmware 3972352), both in
+[#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8). They
+stop during normal use, often with no kernel message. Every suspend attempt
+then aborts with `rmi4_f01 rmi4-00.fn01: Failed to write sleep mode: -6`, so
+closing the lid leaves the machine awake. On the L15 the dead pad's F01
+status read `0x81`: the pad had reset itself, and come back with its
+interrupts off and without the register mappings the driver had set up, so
+every transfer the driver sent was refused. A fix is being tested by the
+reporter. **Workaround, tested on the E595: rebind `rmi4_smbus`**, which
+sets the pad up again:
+
+```
+dev=$(basename /sys/bus/i2c/drivers/rmi4_smbus/*-002c)
+sudo sh -c "echo $dev > /sys/bus/i2c/drivers/rmi4_smbus/unbind"
+sudo sh -c "echo $dev > /sys/bus/i2c/drivers/rmi4_smbus/bind"
+```
+
 ## Install
 
 Arch Linux (and Omarchy), with the headers for your kernel installed
