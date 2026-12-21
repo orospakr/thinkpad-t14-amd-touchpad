@@ -12,7 +12,6 @@ stock ones:
 | `i2c-piix4` | 0001 | The AMD FCH SMBus controller gains SMBus Host Notify through its ASF target block (ACPI `SMB0001`). Without it psmouse cannot use the SMBus path at all. |
 | `rmi_smbus` | 0002 | After suspend the pad was reconfigured too soon after the PS/2 reset psmouse sends at resume, leaving it at 80 Hz or with a jump on the first touch. A 300 ms settle fixes both. |
 | `psmouse` | 0003 to 0007 | Sets the F01 doze interval Lenovo's Windows driver uses (short taps and two-finger touches were missed at the default), and adds `LEN2073` (Gen 2 AMD), `LEN2064` (Gen 1 AMD), `LEN205d` (E495) and `LEN205c` (E595) to the SMBus allowlist. |
-| `psmouse` | backports 0101, 0102 | Two mainline fixes that Omarchy's `linux-omarchy` already ships, carried so that installing this package does not drop them: a use-after-free when a byte arrives during protocol disconnect, and signed coordinates in `focaltech.c`. See [Known gap](#known-gap-patches-the-distribution-kernel-carries-in-these-files). |
 
 On PS/2 the pad reports at 80 Hz single-finger and about 40 Hz with two
 fingers; over SMBus it reports every 15 ms with two-finger gestures intact
@@ -20,8 +19,7 @@ and the TrackPoint still on its PS/2 pass-through.
 
 Patches 0001 to 0007 are written for upstream and carried here until they
 land; see [Carried patches](#carried-patches) for where each one stands and
-when it goes away. The backports in `patches/backports/` are mainline
-commits, not ours. The maintainer research is in `docs/`.
+when it goes away. The maintainer research is in `docs/`.
 
 ## Hardware
 
@@ -123,7 +121,7 @@ This happens just as often on PS/2, and goes away with the clickfinger click
 method. It is not caused by the RMI4 driver.
 
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
-unused: 0003 to 0007 and the backports do not take effect, and the pad needs
+unused: 0003 to 0007 do not take effect, and the pad needs
 `psmouse.synaptics_intertouch=1` on the kernel command line. Fedora's DKMS
 also installs into `/extra` rather than `/updates`; both work.
 
@@ -225,10 +223,7 @@ DKMS restores the stock modules it replaced.
 
 This is a carry, not a fork: every patch is aimed at a specific upstream
 tree, and the package exists only until the kernels Omarchy and Arch ship
-contain the same fixes. This table is the contract. It covers this
-project's own patches; the mainline backports in `patches/backports/` are
-not posted anywhere and are covered under
-[Known gap](#known-gap-patches-the-distribution-kernel-carries-in-these-files).
+contain the same fixes. This table is the contract.
 
 | Patch | Upstream tree | Status | Goes away when |
 |---|---|---|---|
@@ -277,47 +272,32 @@ The three modules are rebuilt from pristine kernel.org sources, so any
 change the distribution kernel carries in the same files is dropped on that
 kernel unless this package carries it too. CI lists those patches.
 
-Omarchy's `linux-omarchy` carries two psmouse hunks in `0560-input.patch`,
-both mainline commits. They are carried here as backports, applied after
-0001 to 0007, so installing the package drops neither:
+With the 7.3 sources there is nothing to carry. Checked on 2026-12-21,
+neither `linux-omarchy` 7.3.8-1 nor Arch's `linux` 7.3.6.arch1-2 patches any
+of the rebuilt files.
 
-| Backport | Mainline commit | What it fixes |
-|---|---|---|
-| 0101 | 761c2040a7d4 `Input: psmouse - fix use-after-free during protocol disconnect` | A byte arriving while `psmouse_disconnect()` runs a protocol's disconnect handler (`synaptics_disconnect()` among them) could reach the protocol handler after its private data was freed. |
-| 0102 | 7f9c8c6716a9 `Input: focaltech - use signed coordinates to prevent underflow` | Relative motion past the left or bottom edge wrapped the unsigned coordinates and sent the cursor to the opposite edge. |
+When a distribution kernel does carry a mainline commit in these files, the
+commit goes in `patches/backports/` unchanged apart from a `cherry picked
+from` line, and is listed in `dkms.conf` after this project's own patches.
+It is dropped again at the source refresh that brings it in. The 7.2 sources
+carried two this way for `linux-omarchy` 7.2.x (761c2040a7d4, a psmouse
+use-after-free during protocol disconnect, and 7f9c8c6716a9, signed
+coordinates in `focaltech.c`); both are in the 7.3 files.
 
-They are the upstream patches unchanged, apart from a `cherry picked from`
-line, and are not sent anywhere. Both are dropped at the 7.3 source refresh,
-when the pristine files already contain them (CI's mainline job leaves them
-out for the same reason). Any other distribution patch that appears in these
-files is still a gap until it is carried the same way: the Omarchy and Arch
-CI jobs list every distribution patch that touches a rebuilt file, carried
-or not, so each new entry there needs checking against `patches/backports/`.
-
-From 7.2.8-9, `linux-omarchy` is the BORE kernel itself (kernel release
-`-omarchy`; it was briefly a meta package for `linux-omarchy-bore`, now a
-transitional package). 0.2.3 builds and runs on it under Omarchy 4.0.5. Its
-`0560-input-updates.patch` and `0563-input-fixes-2.patch` carry more in
-these files than the two backports. Checked against the T14 Gen 1 and Gen 2
-AMD and the E495, none of the rest changes behaviour there, so the package
-does not carry them:
-`guard()` conversions and a rewritten PnP ID matcher in `psmouse-base.c`
-(the use-after-free fix is the part 0101 carries), a cleanup of
-`smb_block_read()` in `rmi_smbus.c`, `DLL0597` (Dell Inspiron 3521) and
-`LEN205b` (T490) on the SMBus allowlist, the board id 2722 InterTouch
-disable narrowed to the T440p (`LEN0036`; our pads are board 3471), and a
-callback prototype in `elan_i2c.h` that psmouse does not use.
+The Omarchy and Arch CI jobs list every distribution patch that touches a
+rebuilt file, carried or not, so each entry there needs checking against
+`patches/backports/`. CI's mainline job leaves that directory out, because
+mainline already has those commits.
 
 ## How the tree is built
 
 `drivers/` holds unmodified files from the kernel tag named in
 `KERNEL_SOURCE`, fetched one file at a time by `tools/refresh-sources.sh`
 from the stable tree on git.kernel.org. `patches/` holds this project's
-six patches in upstream format, and `patches/backports/` the two mainline
-commits carried for `linux-omarchy`; DKMS applies all eight with `patch -p1`
-at build time, in the order of `PATCH[]` in `dkms.conf`, so a patch either
-applies or fails loudly. The six in `patches/` are the same files that go
-to the mailing lists.
+seven patches in upstream format; DKMS applies them with `patch -p1` at
+build time, in the order of `PATCH[]` in `dkms.conf`, so a patch either
+applies or fails loudly. They are the same files that go to the mailing
+lists.
 
 The kernel-series policy and the refresh procedure are under
 [Kernel policy](#kernel-policy) above.
