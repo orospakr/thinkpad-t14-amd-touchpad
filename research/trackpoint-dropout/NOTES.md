@@ -50,3 +50,32 @@ rmi_f03_pt_write: Wrote f4      -> f4 - -5
   - (a) Find and avoid the trigger.
   - (b) Detect the dead pass-through and reset the pad/F03 automatically. Hard, because a silent TrackPoint looks exactly like an idle one without an active probe.
   - (c) Cheap manual recovery: a pad reset without a full suspend.
+
+## Recurrence 2026-12-07 (kernel 7.3.6-11-omarchy, booted 2026-12-05 00:17)
+- Reported dead at ~17:36. The last resume was at 17:06:29 (after a 17.5 h s2idle that began 2026-12-06 23:30:25).
+- No `psmouse`/`serio2`/`fn03` kernel message since boot. So every suspend entry this boot (including 23:30:25) disabled the TrackPoint without error, and the 17:06 resume reconnect succeeded. **It was alive at 17:06:29 and died silently within ~30 min.**
+- Non-root check: idle 6 s gave irq7 +0. TrackPoint pushed 10 s gave irq7 **+0**. Touchpad 5 s gave irq7 +1457. Same signature as 2026-12-01: the pad raises no attention for TrackPoint data.
+- Not caused by -6 errors: 2026-12-06 had `Failed to read irqs, code=-6` (22:20:02) and four F12 `-6` (17:16, 22:38, 23:01, 23:11), and the TrackPoint still answered at the 23:22 and 23:30 suspends.
+- Both observed deaths came within ~30 min of a resume (12-01: resume 21:22, dead by ~21:50; 12-07: resume 17:06, dead by ~17:36). With only two samples this may just be when the laptop gets used, but it's worth testing.
+- It survives a kernel change (7.2.15 to 7.3.6, same 0.2.4 DKMS modules).
+- Andrew suspended at 17:38:05 before a root capture could be done. That suspend logged `psmouse serio2: Failed to disable mouse on rmi4-00.fn03/serio0` (stamped 19:31:06, at resume), and the resume recovered it again.
+
+### A free detector already in the journal
+A dead pass-through shows up as `Failed to disable mouse on rmi4-00.fn03` at the next suspend entry. Searching every kernel message in the journal (which only goes back to 2026-11-29) finds 2 deaths in 46 resumes. Both times the TrackPoint died within ~45 min of the previous resume:
+```
+journalctl _TRANSPORT=kernel -o short-iso -g 'Failed to disable mouse on rmi4|PM: suspend (entry|exit)'
+dead at suspend 2026-12-01T22:08:28  previous resume 2026-12-01T21:22:44
+dead at suspend 2026-12-07T17:38:05  previous resume 2026-12-07T17:06:29
+```
+This catches deaths that suspend recovered unnoticed, but it only bounds the time of death to the interval between a resume and the next suspend.
+
+## 2026-12-22: pad and TrackPoint both dead, suspend aborts (kernel 7.3.8-1-omarchy, booted 2026-12-19 16:12)
+A different failure from the two above: the whole device stopped, not only the pass-through. It is the signature of issue #8 (L15 Gen 2 AMD, E595), seen on gondolin for the first time.
+- Modules loaded: the 0.2.4-1 build from v7.2.9 sources. The refreshed 0.2.4-1.1 build (v7.3.10 sources) was installed on 2026-12-21 but never loaded in this boot.
+- Last good resume 22:01:33 (after a 63 s s2idle). Andrew noticed the pad and TrackPoint dead at about 22:45, during use.
+- Nothing logged at the time of death. Between 22:01:36 and 22:48:33 the kernel log has one unrelated line (`usb 3-3: reset full-speed USB device` at 22:14:16).
+- Lid closed 22:48:33. Suspend entry at 22:48:35 logged, in order: `rmi_f03_pt_write: Failed to write to F03 TX register (-6)`, `psmouse serio2: Failed to disable mouse on rmi4-00.fn03/serio0`, `rmi4_f01: Failed to write sleep mode: -6`, `rmi4_smbus 11-002c: PM: failed to suspend async: error -6`, then `rmi_driver_clear_irq_bits: Failed to change enabled interrupts!`.
+- Suspend then failed the same way 52 times, about every 30 s, until 23:01:16. Each attempt also logged `rmi_driver_set_irq_bits: Failed to change enabled interrupts!` and `psmouse serio2: probe with driver psmouse failed with error -1`. The machine stayed awake with the lid closed.
+- Every transfer returned -6, so unlike the TrackPoint-only deaths, suspend could not recover it. Recovered by reboot at 23:11 (into 7.3.10-5-omarchy with the refreshed modules). No register state was captured.
+- Earlier in the same boot, three isolated `rmi4_f12: Failed to read object data. Code: -6` (2026-12-20 23:48:00, 2026-12-21 00:01:08 and 13:48:43) did not stop the pad. A single -6 is not a death signal here.
+- Next time: before suspending or rebooting, read the F01 interrupt mask and try an `rmi4_smbus` rebind from a root shell.
