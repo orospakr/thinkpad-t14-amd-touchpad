@@ -1,11 +1,11 @@
 # thinkpad-t14-amd-touchpad
 
 Runs the Synaptics touchpad in the ThinkPad T14 Gen 2a and P14s Gen 2 AMD,
-the T14 and P14s Gen 1 AMD, and the E495 over RMI4/SMBus (InterTouch)
-instead of the PS/2 fallback the stock kernel leaves it on. Three in-tree
-kernel modules are rebuilt by DKMS from pristine kernel sources plus the
-patches in `patches/`, and installed under `/updates` so they shadow the
-stock ones:
+the T14 and P14s Gen 1 AMD, the E495 and the E595 over RMI4/SMBus
+(InterTouch) instead of the PS/2 fallback the stock kernel leaves it on.
+Three in-tree kernel modules are rebuilt by DKMS from pristine kernel
+sources plus the patches in `patches/`, and installed under `/updates` so
+they shadow the stock ones:
 
 | Module | Patch | What it fixes |
 |---|---|---|
@@ -16,6 +16,11 @@ stock ones:
 On PS/2 the pad reports at 80 Hz single-finger and about 40 Hz with two
 fingers; over SMBus it reports every 15 ms with two-finger gestures intact
 and the TrackPoint still on its PS/2 pass-through.
+
+**Stability.** Several machines, including ours, occasionally lose the
+touchpad or the TrackPoint in the middle of a session, or boot with a delay
+at the start of every touch. None of this is fixed yet. There is a
+workaround for each case; see [Known issues](#known-issues).
 
 Patches 0001 to 0007 are written for upstream and carried here until they
 land; see [Carried patches](#carried-patches) for where each one stands and
@@ -29,7 +34,7 @@ Tested on seven ThinkPad T14 Gen 2a AMD units (Synaptics TM3471-030, PnP
 | Machine | CPU | BIOS | Pad firmware | Kernels | Suspend | Reported by |
 |---|---|---|---|---|---|---|
 | 20XLS08R00 | Ryzen 7 PRO 5850U | R1MET61W (1.31) | id 3942087 | 7.2.3-arch1, 7.2.5-omarchy | S3 | this repo |
-| 20XLS08R00 | Ryzen 7 PRO 5850U | R1MET65W (1.35) | id 3418235 | 7.2.5-omarchy, 7.2.8-9-omarchy | s2idle | this repo |
+| 20XLS08R00 | Ryzen 7 PRO 5850U | R1MET65W (1.35) | id 3418235 | linux-omarchy 7.2.5 to 7.3.10 | s2idle | this repo |
 | 20XLS0A300 | not reported | R1MET64W (1.34) | id 3942087 | 7.2.5-omarchy | S3 | [@echennells](https://github.com/omacom/omarchy/pull/12055#issuecomment-5988598947) |
 | 20XLS0910Q | Ryzen 5 5650U | R1MET65W (1.35) | id 3942087 (X1 Carbon glass pad, FRU 01LX660) | linux-cachyos-lts 6.18.55, linux-cachyos 7.3.1 | S3 | [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3) |
 | 20XK006BUS | Ryzen 7 PRO 5850U | R1MET65W (1.35) | id 3942087 | Fedora 44, 7.3.4-200.fc44 | works, mode not reported | [#4](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/4) |
@@ -47,21 +52,13 @@ the pass-through, clean S3 resume, and 15.0 ms one- and two-finger report
 intervals against 13.0 and 25.0 ms on PS/2. The fourth row is CachyOS on
 0.2.3, the first run on a 6.18 or a 7.3 kernel: RMI4 attached on both. Its
 pad is a glass replacement from an X1 Carbon, which reports the same part
-and firmware as the stock pads. Some of its boots (after installing, after
-a BIOS settings change, after kernel updates) come up with a lag at the
-start of every touch and scrolls read as pinches, with this package's
-modules loaded and nothing in the kernel log to tell them from a good
-boot. That is open in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3).
+and firmware as the stock pads. Some of its boots come up with a
+[delay at the start of every touch](#every-touch-starts-with-a-delay-after-some-boots).
 The fifth row is the first 20XK (the 20XL's sibling machine type), on
 Fedora with `psmouse.synaptics_intertouch=1` because psmouse is built in
 there (see below). The sixth is Arch with the 0.2.4-1 package; the owner reports
 that the random pad freezes they had on PS/2 are gone. The seventh runs the
-patches ported into a NixOS configuration. It shows the same bad state as
-the fourth row, with kernel logs identical to the millisecond on good and
-bad boots, and it can be provoked on demand by reloading psmouse; a single
-suspend and resume clears it every time. That points at the RMI4
-configuration pass running too soon after psmouse's PS/2 reset at probe
-time, the boot-time counterpart of what 0002 fixes at resume.
+patches ported into a NixOS configuration, and shows the same delay.
 
 Anything with the same shape should work: an AMD FCH SMBus controller
 (`1022:790b`) whose ACPI `SMB0001` device describes the second port with an
@@ -127,44 +124,75 @@ also installs into `/extra` rather than `/updates`; both work.
 
 ## Known issues
 
-**The TrackPoint occasionally stops responding.** Seen on the T14 Gen 2a on
-2026-11-11 and 2026-12-01 (and probably 2026-10-16). During normal use, the TrackPoint and
-its buttons stop with no kernel message; the touchpad keeps working. The
-pad's PS/2 pass-through (RMI4 F03) stops forwarding in both directions:
-commands to the TrackPoint get no reply. **Workaround: suspend and resume**,
-which brings it back. The trigger is not yet known; see
-[research/trackpoint-dropout](research/trackpoint-dropout/NOTES.md) and the
-[plan for catching it](research/trackpoint-dropout/TRACKPOINT-DROP-FLIGHT-RECORDER-PLAN.md).
-If you see this, please open an issue with the time it happened and
-`journalctl -k -b -o short-monotonic | grep -E 'rmi4|psmouse|piix4'`.
+As of 2026-12-22, four problems are open. Most are intermittent and leave
+nothing in the kernel log when they start.
 
-**A burst of fast three-finger swipes can stop the pad and TrackPoint.**
-Reported on a T14 Gen 1 AMD with pad firmware 2867793
-([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)),
-reproducible there every time. One read from the pad right after a Host
-Notify fails (`rmi4_physical rmi4-00: Failed to read irqs, code=-6`) and the
-pad never notifies again, although it still answers SMBus reads. Not seen on
-the T14 Gen 2a so far: the same error has appeared there without
-consequences. **Workaround: rebind psmouse to the pad**, which resets it
-without reloading any modules:
+| What you see | Seen on | Workaround | Fix |
+|---|---|---|---|
+| [TrackPoint stops, pad keeps working](#the-trackpoint-stops-the-pad-keeps-working) | T14 Gen 2a | suspend and resume | none yet, trigger unknown |
+| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | in review, [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10) |
+| [Pad and TrackPoint stop after fast three-finger swipes](#a-burst-of-three-finger-swipes-stops-the-pad-and-trackpoint) | T14 Gen 1 AMD | rebind psmouse | retry suggested in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8), untested |
+| [Every touch starts with a delay after some boots](#every-touch-starts-with-a-delay-after-some-boots) | T14 Gen 2a (three units) | suspend and resume once | candidate in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3), untested |
+
+We don't know yet whether these share a cause. What makes the first two hard
+to handle is that the pad has only one way to get the driver's attention
+over SMBus, the Host Notify message. A pad that has stopped sending it looks
+the same as a pad nobody is touching, so the driver has nothing to react to.
+
+**If it happens to you**, please collect this before you suspend, reboot or
+rebind anything, because those clear the evidence:
+
+1. The time it stopped, and the time of the last resume or boot.
+2. `journalctl -k -b -o short-monotonic | grep -E 'rmi4|psmouse|piix4'`
+3. `grep -E 'piix4-asf|rmi4' /proc/interrupts`, once before and once after
+   touching the pad (or pushing the TrackPoint) for a few seconds.
+
+Then try the workaround, and add the result to the matching issue, or open
+a new one for the TrackPoint.
+
+### The TrackPoint stops, the pad keeps working
+
+Seen on the T14 Gen 2a on 2026-11-11, 2026-12-01 and 2026-12-07, and
+probably 2026-10-16. During normal use, the TrackPoint and its buttons stop
+with no kernel message. The pad's PS/2 pass-through (RMI4 F03) stops
+forwarding in both directions: commands to the TrackPoint get no reply.
+
+**Workaround: suspend and resume.** Because that also hides the problem, you
+may have had it without noticing. This lists suspends that found the
+TrackPoint already dead (or, if suspend also failed, the whole pad):
 
 ```
-sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/unbind'
-sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/bind'
+journalctl _TRANSPORT=kernel -g 'Failed to disable mouse on rmi4'
 ```
 
-**The pad and TrackPoint can stop together, and suspend then fails.**
+The trigger is not known; both deaths we could date came within 45 minutes
+of a resume. See [research/trackpoint-dropout](research/trackpoint-dropout/NOTES.md)
+and the [plan for catching it](research/trackpoint-dropout/TRACKPOINT-DROP-FLIGHT-RECORDER-PLAN.md).
+
+### The pad and TrackPoint stop together, and suspend fails
+
 Reported on an E595 (pad firmware 3972349) and an L15 Gen 2 AMD (`LEN0418`,
-TM3471-040, firmware 3972352), both in
-[#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8). They
-stop during normal use, often with no kernel message. Every suspend attempt
-then aborts with `rmi4_f01 rmi4-00.fn01: Failed to write sleep mode: -6`, so
-closing the lid leaves the machine awake. On the L15 the dead pad's F01
-status read `0x81`: the pad had reset itself, and come back with its
-interrupts off and without the register mappings the driver had set up, so
-every transfer the driver sent was refused. A fix is being tested by the
-reporter. **Workaround, tested on the E595: rebind `rmi4_smbus`**, which
-sets the pad up again:
+TM3471-040, firmware 3972352) in
+[#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8), and
+seen once on our T14 Gen 2a (firmware 3418235) on 2026-12-22. They stop
+during normal use, often with no kernel message. Every suspend attempt then
+aborts with `rmi4_f01 rmi4-00.fn01: Failed to write sleep mode: -6`, so
+**closing the lid leaves the machine awake**.
+
+On the L15 the dead pad's F01 status read `0x81`: the pad had reset itself,
+and come back with its interrupts off and without the register mappings the
+driver had set up, so every transfer the driver sent was refused. We assume
+the other two machines fail the same way, but no pad state was read on them.
+
+[#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10), from
+the L15's owner, sets the pad up again when a read is refused and before
+suspend. It is in review, with changes requested, and is not in this package.
+
+**Workaround: rebind `rmi4_smbus`**, which sets the pad up again. It works
+on the E595. It has not been tried on a dead T14 Gen 2a pad, where we
+rebooted; reloading `rmi_smbus` on a working one left the TrackPoint dead
+until psmouse was reloaded, so rebind psmouse as well (next section) if the
+pad comes back without it:
 
 ```
 dev=$(basename /sys/bus/i2c/drivers/rmi4_smbus/*-002c)
@@ -172,10 +200,76 @@ sudo sh -c "echo $dev > /sys/bus/i2c/drivers/rmi4_smbus/unbind"
 sudo sh -c "echo $dev > /sys/bus/i2c/drivers/rmi4_smbus/bind"
 ```
 
+### A burst of three-finger swipes stops the pad and TrackPoint
+
+Reported on a T14 Gen 1 AMD with pad firmware 2867793
+([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)),
+reproducible there every time. One read from the pad right after a Host
+Notify fails (`rmi4_physical rmi4-00: Failed to read irqs, code=-6`) and the
+pad never notifies again, although it still answers SMBus reads. That error
+alone does not mean the pad is dead: the T14 Gen 2a logs one now and then
+and carries on.
+
+**Workaround: rebind psmouse to the pad**, which resets it without reloading
+any modules:
+
+```
+sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/unbind'
+sudo sh -c 'echo serio1 > /sys/bus/serio/drivers/psmouse/bind'
+```
+
+### Every touch starts with a delay after some boots
+
+Reported on two T14 Gen 2a units in
+[#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3), and
+measured on ours after a boot on 2026-12-22. The pointer reacts late to
+every swipe, and scrolls can be read as pinches. The kernel log looks the
+same as on a good boot. Reloading psmouse can also cause it.
+
+**Workaround: suspend and resume once.** That has cleared it each time it
+was tried.
+
+The likely cause is that rmi4 configures the pad too soon after the PS/2
+reset psmouse sends while probing. 0002 fixes the same symptom at resume
+with a 300 ms wait. The same wait at probe is the candidate fix, and has not
+been tested on hardware.
+
+To check a boot with a number instead of by feel, record half a minute of
+one-finger drags, starting each from a resting finger and lifting between
+them (needs `evtest`; run it from a clone of this repo):
+
+```sh
+n=$(grep -A5 'TM3471' /proc/bus/input/devices | grep -o 'event[0-9]*' | head -1)
+sudo timeout 30 stdbuf -oL evtest /dev/input/$n > drags.evtest
+python3 research/doze/firstdelta.py drags.evtest
+```
+
+A median first-frame jump of 0 is healthy; our bad captures had medians of
+57 to 94 units (12 units are 1 mm). The measurements are in
+[research/doze/WAKE-JUMP.md](research/doze/WAKE-JUMP.md).
+
 ## Install
 
-Arch Linux (and Omarchy), with the headers for your kernel installed
-(`linux-headers`, `linux-omarchy-headers`, ...):
+The latest release is 0.2.4, built from the 7.2.9 sources. It also builds
+and runs on 7.3 kernels, with a series warning in the DKMS log. Master has
+moved to the 7.3.10 sources and adds the E595 (0007); neither is in a
+release yet.
+
+Install the headers for your kernel first (`linux-omarchy-headers`,
+`linux-headers`, ...).
+
+Omarchy has the package in its own repository:
+
+```sh
+sudo pacman -S thinkpad-t14-amd-touchpad-dkms
+reboot
+thinkpad-t14-amd-touchpad-check
+```
+
+Omarchy does not install it on these machines by itself yet; that is
+proposed in [omacom/omarchy#12055](https://github.com/omacom/omarchy/pull/12055).
+
+Arch Linux:
 
 ```sh
 git clone https://github.com/orospakr/thinkpad-t14-amd-touchpad
@@ -184,6 +278,8 @@ makepkg -si
 reboot
 thinkpad-t14-amd-touchpad-check
 ```
+
+The PKGBUILD builds the latest release, not the checkout it sits in.
 
 Any distribution with DKMS: copy the tree to
 `/usr/src/thinkpad-t14-amd-touchpad-<version>` and run
@@ -253,7 +349,7 @@ series can compile and still misbehave. When that warning appears a
 refreshed release is due:
 
 ```sh
-tools/refresh-sources.sh v7.3.2      # replace the pristine files, update KERNEL_SOURCE
+tools/refresh-sources.sh v7.4.1      # replace the pristine files, update KERNEL_SOURCE
 tools/try-patches.sh build           # apply patches/ to a scratch copy and compile
 ```
 
@@ -272,8 +368,8 @@ The three modules are rebuilt from pristine kernel.org sources, so any
 change the distribution kernel carries in the same files is dropped on that
 kernel unless this package carries it too. CI lists those patches.
 
-With the 7.3 sources there is nothing to carry. Checked on 2026-12-21,
-neither `linux-omarchy` 7.3.8-1 nor Arch's `linux` 7.3.6.arch1-2 patches any
+With the 7.3 sources there is nothing to carry. In the CI run of 2026-12-23,
+neither `linux-omarchy` 7.3.10-5 nor Arch's `linux` 7.3.9.arch1-1 patched any
 of the rebuilt files.
 
 When a distribution kernel does carry a mainline commit in these files, the
@@ -306,7 +402,8 @@ Layout:
 
 - `dkms.conf`, `Makefile`, `KERNEL_SOURCE`, `drivers/`, `patches/`, `tools/`: the DKMS source tree
 - `packaging/arch/`: PKGBUILD, modprobe drop-in, install scriptlet
-- `docs/`: ship plan, upstreaming notes
+- `docs/`: ship plan, upstreaming notes (both from September 2026)
+- `AGENTS.md`: working notes for people and coding agents changing this repo
 - `research/`: the investigation that produced the patches, with captures, harnesses and the original write-ups. Not part of the package.
 
 ## License
