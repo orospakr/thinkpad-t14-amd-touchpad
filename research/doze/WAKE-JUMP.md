@@ -271,3 +271,27 @@ replaces patch 0001 (and 0003).
 reload); `doze/gcap.sh OUT LOG` (gated capture), `doze/seq.sh PREFIX` (stepwise cure sequence),
 `doze/watch.sh LOG` (cues); `doze/touchlat.py`, `doze/firstdelta.py`; captures `doze/overnight-{1,2,3,4}.*`, `doze/long2-{base,xport,smbrebind,reload}.*` (empty), `doze/long2-after.*`,
 `doze/devinfo.txt` (evtest absinfo: X/Y res 12 units/mm, fuzz 0; libinput quirks).
+
+## 2026-12-22: the jump straight from boot, no suspend involved (7.3.10-5-omarchy, 0.2.4-1.1 from v7.3.10 sources)
+First boot of the refreshed build, at 23:11, a few minutes after the whole-pad death in
+`trackpoint-dropout/NOTES.md` and a kernel update (7.3.8-1 to 7.3.10-5). Andrew: "latency on each
+pad swipe to move the pointer". No suspend had happened in this boot.
+
+| capture | drags | first-frame \|delta\| median | ramp from rest |
+|---|---|---|---|
+| `boot-20261222-base` (after boot, before any suspend) | 14 | 77 (min 18, max 128) | 0/14 |
+| `boot-20261222-after-resume` (after s2idle 23:24:17 to 23:28:54) | 16 | 0 | 16/16 |
+
+- Stream healthy in both: flat 15 ms clock, no stalls; about five ASF interrupts per report.
+- Probe timing in the kernel log matches the two previous (good) boots: "Trying to set up SMBus
+  access" to "registering SMbus-connected sensor" 36 ms, to "found RMI device" 138 to 142 ms. So
+  the refreshed psmouse did not move the config pass relative to the PS/2 reset.
+- The resume path (0002, 300 ms settle before the config pass) cleared it; no driver errors at
+  suspend or resume.
+- This is the symptom of issue #3 (T14 Gen 2 AMD, kernel 7.3.1, "delay on cursor movement on every
+  touch"), reproduced on gondolin once. It supports a settle before the config pass at probe as
+  well as at resume, still unmeasured.
+- Not separated: refreshed modules, new kernel, or the reboot straight after a pad that had reset
+  itself. One boot only. Next reboot: capture before suspending.
+- Captures are evtest only (the shipped modules have no `regdump`), taken with a 30 s
+  `evtest | grep` and analysed with `doze/firstdelta.py` and `doze/touchlat.py`.
