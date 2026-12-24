@@ -31,7 +31,7 @@ tools/ci/check-kernel.sh arch|omarchy       # what CI runs for a packaged kernel
 
 These need no root and install nothing.
 
-- **A new patch** takes the next free number (0008 and 0009 are in use by
+- **A new patch** takes the next free number (0008 to 0010 are in use by
   [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)), goes
   into `PATCH[]`, and gets a row in the README's Carried patches table. It
   needs a `Signed-off-by` from its author and test results in the commit
@@ -73,7 +73,7 @@ and check captures for personal data before committing them.
 
 ## Stability investigations
 
-State on 2026-12-22. Symptoms, affected machines and workarounds are in the
+State on 2026-12-24. Symptoms, affected machines and workarounds are in the
 README's [Known issues](README.md#known-issues); this is what an
 investigator needs on top. Update both when something changes.
 
@@ -86,7 +86,7 @@ weakness seen from different sides, or unrelated firmware faults.
 | Problem | What is established | Still open | Next step |
 |---|---|---|---|
 | TrackPoint stops alone | The F03 pass-through is dead in both directions; the pad raises no attention for it; a pad-level resume revives it. Not a lost enable command, and not caused by `-6` errors. | The trigger. | At the next death, before suspending, read the F01 interrupt mask and try an `rmi4_smbus` rebind. A [flight recorder](research/trackpoint-dropout/TRACKPOINT-DROP-FLIGHT-RECORDER-PLAN.md) is planned, not built. |
-| Pad and TrackPoint stop, suspend aborts ([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)) | On the L15 the pad had reset itself (F01 status `0x81`, interrupt mask zero) and the driver's cached mappings were stale. Same log signature on the E595 and once on our T14 Gen 2a. | Why the pad resets. Whether the other two machines are the same failure. | [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10): waiting for a revision, a rebase, and a run against a real death. |
+| Pad and TrackPoint stop, suspend aborts ([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)) | On the L15 the pad had reset itself (F01 status `0x81`, interrupt mask zero) and the driver's cached mappings were stale. Same log signature on the E595 and once on our T14 Gen 2a. | Why the pad resets. Whether the other two machines are the same failure. | [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10) was revised and rebased on 2026-12-24. On the L15 it recovers from an injected read failure, and suspends when recovery fails. Recovery from a real reset (`0x81`) is still untested; a provoked F01 reset was suggested. Not loaded on our T14 yet. |
 | Swipe burst, T14 Gen 1 ([#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8)) | Reproducible on demand there. One read after a Host Notify fails and no notify follows; plain SMBus reads still work. | Whether the unacknowledged interrupt is what stops the notifies. | The reporter was asked to try a short retry in `smb_block_read()`. |
 | Delay after boot ([#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3)) | The report stream is healthy (15 ms), but the second frame of a touch has already jumped. Good and bad boots have the same log and timing. The resume path, with 0002's settle, clears it. | How often it happens. Whether settling at probe prevents it. | Count bad loads with and without `msleep(RMI_SMB_RESUME_SETTLE_MS)` in `rmi_smb_probe()`, before `rmi_register_transport_device()`. On our machine, capture after the next boot, before any suspend. |
 
