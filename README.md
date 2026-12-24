@@ -154,7 +154,7 @@ nothing in the kernel log when they start.
 | What you see | Seen on | Workaround | Fix |
 |---|---|---|---|
 | [TrackPoint stops, pad keeps working](#the-trackpoint-stops-the-pad-keeps-working) | T14 Gen 2a | suspend and resume | none yet, trigger unknown |
-| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | 0009 and 0010 attempt recovery on a read or suspend NAK ([#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)); trigger unknown |
+| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | 0009 and 0010 attempt recovery on a read or suspend NAK ([#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)); on master, not in a release, not yet proven on a pad that really reset; trigger unknown |
 | [Pad and TrackPoint stop after fast three-finger swipes](#a-burst-of-three-finger-swipes-stops-the-pad-and-trackpoint) | T14 Gen 1 AMD | rebind psmouse | retry suggested in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8), untested |
 | [Every touch starts with a delay after some boots](#every-touch-starts-with-a-delay-after-some-boots) | T14 Gen 2a (three units) | suspend and resume once | candidate in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3), untested |
 
@@ -282,8 +282,8 @@ A median first-frame jump of 0 is healthy; our bad captures had medians of
 
 The latest release is 0.2.4, built from the 7.2.9 sources. It also builds
 and runs on 7.3 kernels, with a series warning in the DKMS log. Master has
-moved to the 7.3.10 sources and adds the E595 (0007); neither is in a
-release yet.
+moved to the 7.3.10 sources and adds the E595 (0007) and the recovery
+patches (0008 to 0010); none of these is in a release yet.
 
 Install the headers for your kernel first (`linux-omarchy-headers`,
 `linux-headers`, ...).
