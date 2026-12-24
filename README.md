@@ -11,6 +11,7 @@ they shadow the stock ones:
 |---|---|---|
 | `i2c-piix4` | 0001 | The AMD FCH SMBus controller gains SMBus Host Notify through its ASF target block (ACPI `SMB0001`). Without it psmouse cannot use the SMBus path at all. |
 | `rmi_smbus` | 0002 | After suspend the pad was reconfigured too soon after the PS/2 reset psmouse sends at resume, leaving it at 80 Hz or with a jump on the first touch. A 300 ms settle fixes both. |
+| `rmi_smbus` | 0008 to 0010 | Bound SMBus block reads, recover lost mappings after a read NAK, and let system suspend proceed if the pad remains unresponsive. |
 | `psmouse` | 0003 to 0007 | Sets the F01 doze interval Lenovo's Windows driver uses (short taps and two-finger touches were missed at the default), and adds `LEN2073` (Gen 2 AMD), `LEN2064` (Gen 1 AMD), `LEN205d` (E495) and `LEN205c` (E595) to the SMBus allowlist. |
 
 On PS/2 the pad reports at 80 Hz single-finger and about 40 Hz with two
@@ -22,7 +23,7 @@ touchpad or the TrackPoint in the middle of a session, or boot with a delay
 at the start of every touch. None of this is fixed yet. There is a
 workaround for each case; see [Known issues](#known-issues).
 
-Patches 0001 to 0007 are written for upstream and carried here until they
+Patches 0001 to 0010 are written for upstream and carried here until they
 land; see [Carried patches](#carried-patches) for where each one stands and
 when it goes away. The maintainer research is in `docs/`.
 
@@ -75,6 +76,7 @@ Other machines reported working:
 | E495 | Ryzen 5 3500U | not reported | Synaptics TM3471-020 (replacement part), `LEN205d`, firmware id 3972349 | AnduinOS 2.0.4, 7.0.0-38-generic and 7.0.0-42-generic | [#2](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/2) |
 | L14 Gen 1 AMD | not reported | not reported | Synaptics TM3471-020, `LEN0411`, firmware id 3972349 | Ubuntu, 7.0.0-42-generic | [#5](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/5) |
 | E595 (20NFCTO1WW) | Ryzen 7 3700U | R11ET51W (1.31) | Synaptics TM3471-020, `LEN205c`, firmware id 3972349 | Fedora 45, 7.3.6-300.fc45 | [#7](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/7) |
+| L15 Gen 2 AMD (20X7CTO1WW) | Ryzen 7 PRO 5850U | R1KET51W (1.36) | Synaptics TM3471-040, `LEN0418`, firmware id 3972352 | Bluefin 45.20261218.1 and 45.20261222, 7.3.9-300.fc45 | [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8) |
 
 The T14 Gen 1 AMD run was on 0.2.2, before `LEN2064` was on the allowlist (0005, from
 0.2.3), and Fedora builds psmouse into the kernel, so it used only 0001 and
@@ -117,10 +119,32 @@ showed that the lower finger lands in libinput's bottom software button area.
 This happens just as often on PS/2, and goes away with the clickfinger click
 method. It is not caused by the RMI4 driver.
 
+The L15 used local builds of `i2c-piix4` and `rmi_smbus`, not DKMS.
+`LEN0418` is not on the allowlist. A one-shot systemd service loads
+the modules at `graphical.target`, writes `1` to
+`/sys/module/psmouse/parameters/synaptics_intertouch` and writes `rescan`
+to `/sys/bus/serio/devices/serio1/drvctl`. The kernel command line is
+unchanged. With 0001 and 0002 the pad stopped once with the lid closed.
+With 0008 to 0010 added, the L15 completed five S3 cycles. In a separate
+build that simulated one refused interrupt read, F01 reported `0x00`, the
+retry succeeded and both devices continued reporting motion.
+
+Switching back from that test build exposed a probe failure: the first
+PDT entry at `0x00e9` returned four bytes instead of six. Patch 0008
+rejected the short read and neither input device appeared. Probing the
+RMI device again failed the same way. Switching to PS/2 and back to
+SMBus restored both inputs without changing the modules. The cause is
+unknown.
+
+In a second test build, the F01 sleep write and the recovery status
+read were both forced to fail. The L15 still entered S3, and both the
+pad and the TrackPoint reported motion after resume.
+
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
-unused: 0003 to 0007 do not take effect, and the pad needs
-`psmouse.synaptics_intertouch=1` on the kernel command line. Fedora's DKMS
-also installs into `/extra` rather than `/updates`; both work.
+unused: 0003 to 0007 do not take effect. For pads outside the built-in
+allowlist, set `psmouse.synaptics_intertouch=1` on the kernel command line
+or use the runtime method above. Fedora's DKMS also installs into `/extra`
+rather than `/updates`; both work.
 
 ## Known issues
 
@@ -130,7 +154,7 @@ nothing in the kernel log when they start.
 | What you see | Seen on | Workaround | Fix |
 |---|---|---|---|
 | [TrackPoint stops, pad keeps working](#the-trackpoint-stops-the-pad-keeps-working) | T14 Gen 2a | suspend and resume | none yet, trigger unknown |
-| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | in review, [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10) |
+| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | 0009 and 0010 attempt recovery on a read or suspend NAK ([#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)); trigger unknown |
 | [Pad and TrackPoint stop after fast three-finger swipes](#a-burst-of-three-finger-swipes-stops-the-pad-and-trackpoint) | T14 Gen 1 AMD | rebind psmouse | retry suggested in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8), untested |
 | [Every touch starts with a delay after some boots](#every-touch-starts-with-a-delay-after-some-boots) | T14 Gen 2a (three units) | suspend and resume once | candidate in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3), untested |
 
@@ -179,14 +203,20 @@ during normal use, often with no kernel message. Every suspend attempt then
 aborts with `rmi4_f01 rmi4-00.fn01: Failed to write sleep mode: -6`, so
 **closing the lid leaves the machine awake**.
 
-On the L15 the dead pad's F01 status read `0x81`: the pad had reset itself,
-and come back with its interrupts off and without the register mappings the
-driver had set up, so every transfer the driver sent was refused. We assume
-the other two machines fail the same way, but no pad state was read on them.
+On the L15, reactivating SMBus and clearing the cached mappings let the
+driver read F01 status `0x81`: the pad had reset and lost its configuration.
+[Reconfiguring it by hand](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8#issuecomment-7869571962)
+restored the interrupt mask from `00 00` to `c8 00`. No register state was
+read on the other two machines, so we don't know if they reset too.
 
-[#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10), from
-the L15's owner, sets the pad up again when a read is refused and before
-suspend. It is in review, with changes requested, and is not in this package.
+After probe, 0009 responds to a read NAK by refreshing the mappings and
+checking F01 before retrying once. Only an unconfigured pad outside
+flash mode gets the 300 ms wait, reconfiguration and interrupt mask
+check. A silent pad can stay dead until the first sleep-mode write. If
+that gets a NAK, 0010 tries recovery and retries suspend once if recovery
+succeeds. If either step fails, the driver warns and lets system suspend
+proceed so resume can set the pad up again. Neither patch prevents the
+original reset.
 
 **Workaround: rebind `rmi4_smbus`**, which sets the pad up again. It works
 on the E595. It has not been tried on a dead T14 Gen 2a pad, where we
@@ -330,6 +360,9 @@ contain the same fixes. This table is the contract.
 | 0005 `Input: synaptics:` re-enable InterTouch on the ThinkPad T14/P14s Gen 1 AMD (`LEN2064`) | linux-input | Not yet posted; goes with 0004. Mainline added `LEN2064` in 2022 (e4ce4d3a939d) and removed it (2fd003ee8ade) because Host Notify was unavailable, which 0001 supplies. | Merged, together with a kernel that satisfies 0001. |
 | 0006 `Input: synaptics:` enable InterTouch on the ThinkPad E495 (`LEN205d`) | linux-input | Not yet posted; goes with 0004 and 0005. An [E495 report on linux-input](https://lore.kernel.org/linux-input/be58d0e5-feb0-46e1-b43e-e873de461802@carsten-raddatz.de/) in August 2026 stopped at "SMbus companion is not ready yet", the missing Host Notify that 0001 supplies. | Merged, together with a kernel that satisfies 0001. |
 | 0007 `Input: synaptics:` enable InterTouch on the ThinkPad E595 (`LEN205c`) | linux-input | Not yet posted; goes with 0004 to 0006. Same pad and firmware as the E495; contributed by @sa20001 in [#9](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/9). | Merged, together with a kernel that satisfies 0001. |
+| 0008 `Input: rmi_smbus` bound SMBus block reads | linux-input | Not yet posted. Limits the copy to the requested length and reports short reads. | Merged and present in the running kernel's `rmi_smbus`. |
+| 0009 `Input: synaptics-rmi4` recover SMBus mappings after a NAK | linux-input | Not yet posted. Addresses the failed interrupt read in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8). | Merged and present in the running kernel's `rmi_smbus`. |
+| 0010 `Input: synaptics-rmi4` let system suspend proceed after a NAK | linux-input | Not yet posted. Uses 0009 when the first NAK occurs at suspend. | Merged and present in the running kernel's `rmi_smbus`. |
 
 The whole package is retired once a stock Omarchy or Arch kernel drives the
 pad over SMBus on its own: with the package removed,
@@ -390,7 +423,7 @@ mainline already has those commits.
 `drivers/` holds unmodified files from the kernel tag named in
 `KERNEL_SOURCE`, fetched one file at a time by `tools/refresh-sources.sh`
 from the stable tree on git.kernel.org. `patches/` holds this project's
-seven patches in upstream format; DKMS applies them with `patch -p1` at
+ten patches in upstream format. DKMS applies them with `patch -p1` at
 build time, in the order of `PATCH[]` in `dkms.conf`, so a patch either
 applies or fails loudly. They are the same files that go to the mailing
 lists.
