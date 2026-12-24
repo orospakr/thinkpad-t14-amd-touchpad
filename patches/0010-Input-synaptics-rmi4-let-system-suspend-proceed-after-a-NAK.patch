@@ -1,0 +1,50 @@
+From 2ab92f51c985873824e1c58892ab51316e536bb6 Mon Sep 17 00:00:00 2001
+From: jiesou <84175239+jiesou@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 08:07:34 +0800
+Subject: [PATCH 3/3] Input: synaptics-rmi4 - let system suspend proceed after
+ a NAK
+
+A pad reset can leave the cached SMBus mappings unusable before system
+suspend. rmi_driver_suspend() can then fail its first write with -ENXIO.
+
+Try the mapping recovery once. If recovery fails or the second suspend
+attempt fails, warn and return success so the PM core still runs resume.
+Resume reactivates SMBus, settles the device, reconfigures it, and enables
+its interrupt again. Keep the original error if the first suspend
+attempt fails with anything other than -ENXIO.
+
+Built rmi_smbus with W=1 against Fedora 7.3.9. A userspace replay of
+the transport with simulated SMBus and RMI core calls reached resume
+after failed recovery and after retries returning -ENXIO or -EIO.
+With the pad reachable again, the next interrupt read succeeded.
+
+Signed-off-by: jiesou <84175239+jiesou@users.noreply.github.com>
+---
+ drivers/input/rmi4/rmi_smbus.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/input/rmi4/rmi_smbus.c b/drivers/input/rmi4/rmi_smbus.c
+index c05a4ac..f0ebcb6 100644
+--- a/drivers/input/rmi4/rmi_smbus.c
++++ b/drivers/input/rmi4/rmi_smbus.c
+@@ -491,6 +491,20 @@ static int rmi_smb_suspend(struct device *dev)
+ 	int ret;
+ 
+ 	ret = rmi_driver_suspend(rmi_smb->xport.rmi_dev, true);
++	if (ret == -ENXIO) {
++		/* The core disabled the IRQ even though suspend failed. */
++		ret = rmi_smb_recover(&rmi_smb->xport, true);
++		if (ret) {
++			dev_warn(dev, "SMBus recovery failed (%d), continuing suspend\n", ret);
++			return 0;
++		}
++
++		ret = rmi_driver_suspend(rmi_smb->xport.rmi_dev, true);
++		if (ret) {
++			dev_warn(dev, "Suspend retry failed (%d), continuing suspend\n", ret);
++			return 0;
++		}
++	}
+ 	if (ret)
+ 		dev_warn(dev, "Failed to suspend device: %d\n", ret);
+ 
