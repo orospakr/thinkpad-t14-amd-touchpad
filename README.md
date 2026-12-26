@@ -11,7 +11,7 @@ they shadow the stock ones:
 |---|---|---|
 | `i2c-piix4` | 0001 | The AMD FCH SMBus controller gains SMBus Host Notify through its ASF target block (ACPI `SMB0001`). Without it psmouse cannot use the SMBus path at all. |
 | `rmi_smbus` | 0002 | After suspend the pad was reconfigured too soon after the PS/2 reset psmouse sends at resume, leaving it at 80 Hz or with a jump on the first touch. A 300 ms settle fixes both. |
-| `rmi_smbus` | 0008 to 0010 | Bound SMBus block reads, recover lost mappings after a read NAK, and let system suspend proceed if the pad remains unresponsive. |
+| `rmi_smbus` | 0008 to 0012 | Reject malformed block lengths, refresh mappings after a read NAK or length mismatch, and let system suspend proceed if recovery from a NAK fails. |
 | `psmouse` | 0003 to 0007 | Sets the F01 doze interval Lenovo's Windows driver uses (short taps and two-finger touches were missed at the default), and adds `LEN2073` (Gen 2 AMD), `LEN2064` (Gen 1 AMD), `LEN205d` (E495) and `LEN205c` (E595) to the SMBus allowlist. |
 
 On PS/2 the pad reports at 80 Hz single-finger and about 40 Hz with two
@@ -23,7 +23,7 @@ touchpad or the TrackPoint in the middle of a session, or boot with a delay
 at the start of every touch. None of this is fixed yet. There is a
 workaround for each case; see [Known issues](#known-issues).
 
-Patches 0001 to 0010 are written for upstream and carried here until they
+Patches 0001 to 0012 are written for upstream and carried here until they
 land; see [Carried patches](#carried-patches) for where each one stands and
 when it goes away. The maintainer research is in `docs/`.
 
@@ -140,6 +140,19 @@ In a second test build, the F01 sleep write and the recovery status
 read were both forced to fail. The L15 still entered S3, and both the
 pad and the TrackPoint reported motion after resume.
 
+A commanded F01 reset then exposed a separate malformed-response case:
+a one-byte F01 status read returned `06 00 01 00`, a mapping-table entry.
+With 0008 to 0010 this could be truncated to status `0x06`; 0011 rejects
+the mismatched length with `-EIO` before copying data. On the L15 test
+module, the IRQ read and two later status reads were rejected this way.
+The first mismatch occurred 63 ms after the reset command was logged.
+With 0012, three commanded resets recovered in the interrupt handler.
+Each time F01 went from `0x81` to `0x00` with interrupt mask `c8 00`
+and the original interrupt read succeeded on retry. Both devices reported
+motion during the third test. In a separate test through 0011, a failed
+sleep write triggered recovery before S3 and both devices reported motion
+after wake. See the [timestamped test logs](research/rmi4/followup-20261226-length-mismatch.md).
+
 On a kernel with psmouse built in (Fedora), the DKMS copy of psmouse is
 unused: 0003 to 0007 do not take effect. For pads outside the built-in
 allowlist, set `psmouse.synaptics_intertouch=1` on the kernel command line
@@ -154,7 +167,7 @@ nothing in the kernel log when they start.
 | What you see | Seen on | Workaround | Fix |
 |---|---|---|---|
 | [TrackPoint stops, pad keeps working](#the-trackpoint-stops-the-pad-keeps-working) | T14 Gen 2a | suspend and resume | none yet, trigger unknown |
-| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | 0009 and 0010 attempt recovery on a read or suspend NAK ([#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)); on master, not in a release, not yet proven on a pad that really reset; trigger unknown |
+| [Pad and TrackPoint both stop, and suspend fails](#the-pad-and-trackpoint-stop-together-and-suspend-fails) | E595, L15 Gen 2 AMD, T14 Gen 2a | rebind `rmi4_smbus`, or reboot | 0009 and 0010 handle read and suspend NAKs ([#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10)). 0011 and 0012 reject wrong lengths and try a delayed refresh ([#11](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/11)). The reset trigger remains unknown. |
 | [Pad and TrackPoint stop after fast three-finger swipes](#a-burst-of-three-finger-swipes-stops-the-pad-and-trackpoint) | T14 Gen 1 AMD | rebind psmouse | retry suggested in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8), untested |
 | [Every touch starts with a delay after some boots](#every-touch-starts-with-a-delay-after-some-boots) | T14 Gen 2a (three units) | suspend and resume once | candidate in [#3](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/3), untested |
 
@@ -210,13 +223,19 @@ restored the interrupt mask from `00 00` to `c8 00`. No register state was
 read on the other two machines, so we don't know if they reset too.
 
 After probe, 0009 responds to a read NAK by refreshing the mappings and
-checking F01 before retrying once. Only an unconfigured pad outside
-flash mode gets the 300 ms wait, reconfiguration and interrupt mask
-check. A silent pad can stay dead until the first sleep-mode write. If
-that gets a NAK, 0010 tries recovery and retries suspend once if recovery
+checking F01 before retrying once. If the original read or the F01
+status read returns the wrong length, 0011 discards that block. With
+0012, a read NAK or initial length mismatch starts a 500 ms wait before
+the first SMBus version read. This also delays an occasional healthy NAK.
+Only an unconfigured pad outside flash mode gets the separate 300 ms wait,
+reconfiguration and interrupt mask check. A NAK during reconfiguration
+allows one more attempt if F01 still reports an unconfigured pad.
+
+A silent pad can stay dead until the first sleep-mode write. If that
+gets a NAK, 0010 tries recovery and retries suspend once if recovery
 succeeds. If either step fails, the driver warns and lets system suspend
-proceed so resume can set the pad up again. Neither patch prevents the
-original reset.
+proceed so resume can set the pad up again. The trigger for spontaneous
+resets remains unknown.
 
 **Workaround: rebind `rmi4_smbus`**, which sets the pad up again. It works
 on the E595. It has not been tried on a dead T14 Gen 2a pad, where we
@@ -283,7 +302,8 @@ A median first-frame jump of 0 is healthy; our bad captures had medians of
 The latest release is 0.2.4, built from the 7.2.9 sources. It also builds
 and runs on 7.3 kernels, with a series warning in the DKMS log. Master has
 moved to the 7.3.10 sources and adds the E595 (0007) and the recovery
-patches (0008 to 0010); none of these is in a release yet.
+patches 0008 to 0010. This branch also includes 0011 and 0012. All of
+these changes are unreleased.
 
 Install the headers for your kernel first (`linux-omarchy-headers`,
 `linux-headers`, ...).
@@ -363,6 +383,8 @@ contain the same fixes. This table is the contract.
 | 0008 `Input: rmi_smbus` bound SMBus block reads | linux-input | Not yet posted. Limits the copy to the requested length and reports short reads. | Merged and present in the running kernel's `rmi_smbus`. |
 | 0009 `Input: synaptics-rmi4` recover SMBus mappings after a NAK | linux-input | Not yet posted. Addresses the failed interrupt read in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8). | Merged and present in the running kernel's `rmi_smbus`. |
 | 0010 `Input: synaptics-rmi4` let system suspend proceed after a NAK | linux-input | Not yet posted. Uses 0009 when the first NAK occurs at suspend. | Merged and present in the running kernel's `rmi_smbus`. |
+| 0011 `Input: rmi_smbus` reject SMBus block length mismatches | linux-input | Follow-up to [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10), not yet posted. Rejects oversized replies before they can be interpreted as register data. | The running kernel must reject malformed replies safely. |
+| 0012 `Input: rmi_smbus` let the pad settle before read recovery | linux-input | Tested with commanded resets on the L15. Waits before the first version read and retries configuration once after a NAK if F01 still requires it. | The running kernel handles this recovery path. |
 
 The whole package is retired once a stock Omarchy or Arch kernel drives the
 pad over SMBus on its own: with the package removed,
@@ -423,7 +445,7 @@ mainline already has those commits.
 `drivers/` holds unmodified files from the kernel tag named in
 `KERNEL_SOURCE`, fetched one file at a time by `tools/refresh-sources.sh`
 from the stable tree on git.kernel.org. `patches/` holds this project's
-ten patches in upstream format. DKMS applies them with `patch -p1` at
+patches in upstream format. DKMS applies them with `patch -p1` at
 build time, in the order of `PATCH[]` in `dkms.conf`, so a patch either
 applies or fails loudly. They are the same files that go to the mailing
 lists.
