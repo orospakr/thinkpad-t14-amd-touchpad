@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jiesou <84175239+jiesou@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:23:00 +0800
+Subject: [PATCH] Input: rmi_smbus - let the pad settle before read recovery
+
+On a ThinkPad L15 Gen 2 AMD, a commanded reset produced a four-byte
+reply to a one-byte F01 status read 63 ms after the reset command.
+The interrupt read failed and two subsequent status reads failed
+with the same length mismatch. A later test with a forced refresh
+exposed status 0x81.
+
+Waiting 300 ms after the malformed reply produced an invalid version.
+Instead, keep the transport quiet for 500 ms before the first version
+read on a read NAK or length mismatch. This also delays recovery on a
+healthy NAK. Preserve the suspend timing and the separate 300 ms wait
+before configuration. A NAK during configuration can affect the initial
+IRQ mask read. Refresh and check F01 again before one more attempt.
+
+On Fedora 7.3.9 with temporary reset and logging hooks, three commanded
+resets recovered in the original interrupt path. All three returned
+F01 status 0x00 and IRQ mask c8 00 after configuration. The third run
+needed the second attempt and both pointing devices reported motion
+before unloading. A replay covered 1,056 length pairs and persistent
+failures. Spontaneous resets remain untested with this change.
+
+Signed-off-by: jiesou <84175239+jiesou@users.noreply.github.com>
+
+---
+ drivers/input/rmi4/rmi_smbus.c | 54 ++++++++++++++--------
+ 1 file changed, 36 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/input/rmi4/rmi_smbus.c b/drivers/input/rmi4/rmi_smbus.c
+index 8124289125b1..de971c2e68e2 100644
+--- a/drivers/input/rmi4/rmi_smbus.c
++++ b/drivers/input/rmi4/rmi_smbus.c
+@@ -21,6 +21,7 @@
+ #define SMB_MAX_COUNT			32
+ /* time the device needs after the PS/2 reset it gets on resume before it accepts configuration */
+ #define RMI_SMB_RESUME_SETTLE_MS	300
++#define RMI_SMB_RESET_SETTLE_MS		500
+ #define RMI_SMB2_MAP_SIZE		8 /* 8 entry of 4 bytes each */
+ #define RMI_SMB2_MAP_FLAGS_WE		0x01
+ 
+@@ -189,7 +190,8 @@ static int smb_block_read(struct rmi_transport_dev *xport,
+ }
+ 
+ static int rmi_smb_read_block_locked(struct rmi_transport_dev *xport,
+-				     u16 rmiaddr, void *databuff, size_t len)
++				     u16 rmiaddr, void *databuff, size_t len,
++				     bool *mismatch)
+ {
+ 	int retval;
+ 	u8 values[I2C_SMBUS_BLOCK_MAX];
+@@ -212,6 +214,8 @@ static int rmi_smb_read_block_locked(struct rmi_transport_dev *xport,
+ 			return retval;
+ 
+ 		if (retval != block_len) {
++			if (mismatch)
++				*mismatch = true;
+ 			dev_warn_ratelimited(xport->dev,
+ 					     "read %#04x returned %d bytes, expected %d\n",
+ 					     commandcode, retval, block_len);
+@@ -229,13 +233,13 @@ static int rmi_smb_read_block_locked(struct rmi_transport_dev *xport,
+ }
+ 
+ static int rmi_smb_read_once(struct rmi_transport_dev *xport, u16 addr,
+-			     void *buf, size_t len)
++			     void *buf, size_t len, bool *mismatch)
+ {
+ 	struct rmi_smb_xport *rmi_smb =
+ 		container_of(xport, struct rmi_smb_xport, xport);
+ 
+ 	guard(mutex)(&rmi_smb->page_mutex);
+-	return rmi_smb_read_block_locked(xport, addr, buf, len);
++	return rmi_smb_read_block_locked(xport, addr, buf, len, mismatch);
+ }
+ 
+ static void rmi_smb_clear_state(struct rmi_smb_xport *rmi_smb)
+@@ -313,7 +317,7 @@ static int rmi_smb_check_irqs(struct rmi_transport_dev *xport,
+ 		return -ENOMEM;
+ 
+ 	mutex_lock(&data->irq_mutex);
+-	ret = rmi_smb_read_once(xport, addr, mask, len);
++	ret = rmi_smb_read_once(xport, addr, mask, len, NULL);
+ 	if (ret)
+ 		goto out;
+ 
+@@ -332,56 +336,69 @@ out:
+ 	return ret;
+ }
+ 
+-static int rmi_smb_recover(struct rmi_transport_dev *xport, bool suspending)
++static int rmi_smb_recover(struct rmi_transport_dev *xport, bool suspending,
++			   int cause)
+ {
+ 	struct rmi_smb_xport *rmi_smb =
+ 		container_of(xport, struct rmi_smb_xport, xport);
+ 	struct rmi_device *rmi = xport->rmi_dev;
+ 	struct rmi_driver_data *data;
++	bool retried_config = false;
+ 	u16 addr;
+ 	u8 status;
+ 	int ret;
+ 
+ 	if (!READ_ONCE(rmi_smb->ready) || !rmi)
+-		return -ENXIO;
++		return cause;
+ 
+ 	data = dev_get_drvdata(&rmi->dev);
+ 	if (!data || !data->f01_container || data->bootloader_mode)
+-		return -ENXIO;
++		return cause;
+ 
+ 	/* Firmware updates rebuild the function list with IRQs disabled. */
+ 	if (!suspending && !READ_ONCE(data->enabled))
+-		return -ENXIO;
++		return cause;
+ 
+ 	/* rmi_reset() reads the IRQ mask through this transport again. */
+ 	if (!mutex_trylock(&rmi_smb->recovery_mutex))
+-		return -ENXIO;
++		return cause;
+ 
+ 	addr = data->f01_container->fd.data_base_addr;
++refresh:
+ 	mutex_lock(&rmi_smb->page_mutex);
++	/* Early version reads can leave a resetting pad echoing mappings. */
++	if (!suspending && !retried_config)
++		msleep(RMI_SMB_RESET_SETTLE_MS);
+ 	ret = rmi_smb_reset_locked(rmi_smb);
+ 	if (!ret)
+-		ret = rmi_smb_read_block_locked(xport, addr, &status, 1);
++		ret = rmi_smb_read_block_locked(xport, addr, &status, 1, NULL);
+ 	mutex_unlock(&rmi_smb->page_mutex);
+ 	if (ret)
+ 		goto out;
+ 
+ 	dev_info_ratelimited(xport->dev,
+-			     "SMBus mapping refreshed after NAK, F01 status %#04x\n",
++			     "SMBus mapping refreshed, F01 status %#04x\n",
+ 			     status);
+ 	if (status & RMI_F01_STATUS_FLASH_PROG) {
+ 		ret = -EBUSY;
+ 		goto out;
+ 	}
+-	if (!(status & RMI_F01_STATUS_UNCONFIGURED))
++	if (!(status & RMI_F01_STATUS_UNCONFIGURED)) {
++		if (retried_config)
++			ret = -ENXIO;
+ 		goto out;
++	}
+ 
+ 	msleep(RMI_SMB_RESUME_SETTLE_MS);
+ 	ret = rmi_reset(rmi);
++	if (ret == -ENXIO && !retried_config) {
++		retried_config = true;
++		goto refresh;
++	}
+ 	if (ret)
+ 		goto out;
+ 
+-	ret = rmi_smb_read_once(xport, addr, &status, 1);
++	ret = rmi_smb_read_once(xport, addr, &status, 1, NULL);
+ 	if (ret)
+ 		goto out;
+ 
+@@ -396,17 +413,18 @@ out:
+ static int rmi_smb_read_block(struct rmi_transport_dev *xport, u16 addr,
+ 			      void *buf, size_t len)
+ {
++	bool mismatch = false;
+ 	int ret;
+ 
+-	ret = rmi_smb_read_once(xport, addr, buf, len);
+-	if (ret != -ENXIO)
++	ret = rmi_smb_read_once(xport, addr, buf, len, &mismatch);
++	if (ret != -ENXIO && !mismatch)
+ 		return ret;
+ 
+-	ret = rmi_smb_recover(xport, false);
++	ret = rmi_smb_recover(xport, false, ret);
+ 	if (ret)
+ 		return ret;
+ 
+-	return rmi_smb_read_once(xport, addr, buf, len);
++	return rmi_smb_read_once(xport, addr, buf, len, NULL);
+ }
+ 
+ static const struct rmi_transport_ops rmi_smb_ops = {
+@@ -493,7 +511,7 @@ static int rmi_smb_suspend(struct device *dev)
+ 	ret = rmi_driver_suspend(rmi_smb->xport.rmi_dev, true);
+ 	if (ret == -ENXIO) {
+ 		/* The core disabled the IRQ even though suspend failed. */
+-		ret = rmi_smb_recover(&rmi_smb->xport, true);
++		ret = rmi_smb_recover(&rmi_smb->xport, true, ret);
+ 		if (ret) {
+ 			dev_warn(dev, "SMBus recovery failed (%d), continuing suspend\n", ret);
+ 			return 0;
