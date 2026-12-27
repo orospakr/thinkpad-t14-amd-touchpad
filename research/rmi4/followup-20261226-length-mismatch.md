@@ -140,7 +140,7 @@ shows the complete suspend path worked. It cannot isolate resume alone.
 [10337.920125] PM: suspend exit
 ```
 
-### E. 0012 with IRQ enabled, no forced reads
+### E. Original 0012 at `37c25efd` with IRQ enabled, no forced reads
 
 The reset worker only wrote the command. On a read NAK or a mismatched
 block the IRQ path waits 500 ms under the page mutex before activating
@@ -186,3 +186,63 @@ the RMI binding and transport but failed its DKMS installation checks.
   pairs passed. Cases included a one-off mapping echo during NAK recovery,
   persistent mismatches, invalid version, flash mode, IRQ-mask failures,
   concurrent recovery and suspend fallback.
+
+## 2026-12-27. Partial configuration
+
+The [review](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/11#issuecomment-8097044364)
+pointed out that `rmi_f01_config()` writes the configured bit in `ctrl0`
+before writing the doze interval. The earlier replay set the IRQ mask as
+soon as `ctrl0` succeeded, so it missed a failure between those steps.
+
+In the extended replay a single `-ENXIO` on the doze interval write left
+`37c25efd` at F01 `0x00`, mask `00 00`, with `-ENXIO` from the IRQ read.
+The revised 0012 still checks for flash mode on refresh but completes a
+second configuration even if bit 7 has cleared. The same case returned
+zero with F01 `0x00` and mask `c8 00`. Two NAKs stopped after two attempts.
+The replay also checked flash mode on refresh, invalid version, a non-NAK
+write error, a missing IRQ mask and suspend recovery and fallback.
+
+### F. Injecting one doze interval NAK on the L15
+
+Same pad, firmware and kernel as E. For these December 27 tests the local
+`rmi_core` read only F12 Data1; its F01 source was unchanged. That F12
+experiment is not part of this PR. The temporary transport returned
+`-ENXIO` instead of issuing the first doze interval write during recovery.
+There was no forced read after reset. Times below are monotonic seconds.
+
+```text
+[25353.406017] reset start
+[25353.409022] reset write=0
+[25353.953028] SMBus mapping refreshed, F01 status 0x81
+[25354.265133] injecting doze NAK reg=0x17
+[25354.265680] Failed to write doze interval: -6
+[25354.299019] SMBus mapping refreshed, F01 status 0x00
+[25354.621102] SMBus recovery status 0x00, IRQ mask c8 00
+[25354.623017] final reg=0x7 len=2 ret=0
+```
+
+Only one of five commanded resets reached this injection point. Twice the
+IRQ mask read failed first and the second configuration succeeded. Once
+the first refresh already returned `0x00` and the IRQ read succeeded
+without a mask check. Once there was no logged recovery in the two-second
+window. Neither of the last two establishes a full recovery. Each trial
+ended with a PS/2 round trip. We checked both input nodes, not motion or
+real suspend, in this round.
+
+### Separate experiments, not changes to 0012
+
+- **Plain retry.** On a block read NAK, wait 3–4 ms under the page mutex
+  and repeat the same SMBus command once without updating the mapping or
+  reading the version. Before each reset, a simulated NAK on a healthy
+  F01 status read took 5.22–5.26 ms through the successful read, without
+  activation. On three commanded resets, the two-byte IRQ read and its
+  plain retry both got `-ENXIO` about 6 ms apart. The delayed path then
+  recovered in 868, 874 and 868 ms from the pre-write log, each with
+  `0x81` to `0x00`, mask `c8 00` and a successful IRQ read. No natural
+  healthy NAK was measured. A read retry cannot cover the write NAK in F.
+- **Probe.** Switched modules in control/delayed/delayed/control order,
+  returning via PS/2 each time. Adding 500 ms before the first activation
+  moved the first recorded version result from 32 ms to 535 and 541 ms
+  after the probe marker. All four returned raw version 2 and registered
+  both devices. The control did not reproduce the 4/4/4 failure, so this
+  does not establish a fix or explain slow boots.

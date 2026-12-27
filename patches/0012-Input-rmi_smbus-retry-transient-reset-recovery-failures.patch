@@ -13,24 +13,25 @@ Waiting 300 ms after the malformed reply produced an invalid version.
 Instead, keep the transport quiet for 500 ms before the first version
 read on a read NAK or length mismatch. This also delays recovery on a
 healthy NAK. Preserve the suspend timing and the separate 300 ms wait
-before configuration. A NAK during configuration can affect the initial
-IRQ mask read. Refresh and check F01 again before one more attempt.
+before configuration. If configuration gets a NAK, refresh and check
+for flash mode before retrying once. F01 writes the configured bit
+before the doze interval and the remaining functions. A clear status
+bit cannot rule out a partial configuration on this retry.
 
-On Fedora 7.3.9 with temporary reset and logging hooks, three commanded
-resets recovered in the original interrupt path. All three returned
-F01 status 0x00 and IRQ mask c8 00 after configuration. The third run
-needed the second attempt and both pointing devices reported motion
-before unloading. A replay covered 1,056 length pairs and persistent
-failures. Spontaneous resets remain untested with this change.
+On Fedora 7.3.9 a temporary hook injected a single -ENXIO on the
+doze interval write during recovery from a commanded reset. F01 then
+read 0x00. The second configuration restored IRQ mask c8 00 and the
+original IRQ read succeeded. A replay covered 1,056 length pairs and
+persistent failures. Spontaneous resets remain untested.
 
 Signed-off-by: jiesou <84175239+jiesou@users.noreply.github.com>
 
 ---
- drivers/input/rmi4/rmi_smbus.c | 54 ++++++++++++++--------
- 1 file changed, 36 insertions(+), 18 deletions(-)
+ drivers/input/rmi4/rmi_smbus.c | 52 ++++++++++++++--------
+ 1 file changed, 34 insertions(+), 18 deletions(-)
 
 diff --git a/drivers/input/rmi4/rmi_smbus.c b/drivers/input/rmi4/rmi_smbus.c
-index 8124289125b1..de971c2e68e2 100644
+index 8124289125b1..f424725a6bc0 100644
 --- a/drivers/input/rmi4/rmi_smbus.c
 +++ b/drivers/input/rmi4/rmi_smbus.c
 @@ -21,6 +21,7 @@
@@ -85,7 +86,7 @@ index 8124289125b1..de971c2e68e2 100644
  	if (ret)
  		goto out;
  
-@@ -332,56 +336,69 @@ out:
+@@ -332,56 +336,67 @@ out:
  	return ret;
  }
  
@@ -144,11 +145,9 @@ index 8124289125b1..de971c2e68e2 100644
  		goto out;
  	}
 -	if (!(status & RMI_F01_STATUS_UNCONFIGURED))
-+	if (!(status & RMI_F01_STATUS_UNCONFIGURED)) {
-+		if (retried_config)
-+			ret = -ENXIO;
++	/* F01 sets the configured bit before the remaining writes. */
++	if (!retried_config && !(status & RMI_F01_STATUS_UNCONFIGURED))
  		goto out;
-+	}
  
  	msleep(RMI_SMB_RESUME_SETTLE_MS);
  	ret = rmi_reset(rmi);
@@ -164,7 +163,7 @@ index 8124289125b1..de971c2e68e2 100644
  	if (ret)
  		goto out;
  
-@@ -396,17 +413,18 @@ out:
+@@ -396,17 +411,18 @@ out:
  static int rmi_smb_read_block(struct rmi_transport_dev *xport, u16 addr,
  			      void *buf, size_t len)
  {
@@ -187,7 +186,7 @@ index 8124289125b1..de971c2e68e2 100644
  }
  
  static const struct rmi_transport_ops rmi_smb_ops = {
-@@ -493,7 +511,7 @@ static int rmi_smb_suspend(struct device *dev)
+@@ -493,7 +509,7 @@ static int rmi_smb_suspend(struct device *dev)
  	ret = rmi_driver_suspend(rmi_smb->xport.rmi_dev, true);
  	if (ret == -ENXIO) {
  		/* The core disabled the IRQ even though suspend failed. */

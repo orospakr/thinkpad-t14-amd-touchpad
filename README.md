@@ -227,9 +227,11 @@ checking F01 before retrying once. If the original read or the F01
 status read returns the wrong length, 0011 discards that block. With
 0012, a read NAK or initial length mismatch starts a 500 ms wait before
 the first SMBus version read. This also delays an occasional healthy NAK.
-Only an unconfigured pad outside flash mode gets the separate 300 ms wait,
-reconfiguration and interrupt mask check. A NAK during reconfiguration
-allows one more attempt if F01 still reports an unconfigured pad.
+Reconfiguration starts only if F01 reports an unconfigured pad outside
+flash mode. Each attempt waits another 300 ms. If configuration gets a
+NAK, the driver refreshes the mappings, checks for flash mode and tries
+once more. F01 can already report configured when a later write fails.
+The driver verifies the final status and interrupt mask.
 
 A silent pad can stay dead until the first sleep-mode write. If that
 gets a NAK, 0010 tries recovery and retries suspend once if recovery
@@ -384,7 +386,7 @@ contain the same fixes. This table is the contract.
 | 0009 `Input: synaptics-rmi4` recover SMBus mappings after a NAK | linux-input | Not yet posted. Addresses the failed interrupt read in [#8](https://github.com/orospakr/thinkpad-t14-amd-touchpad/issues/8). | Merged and present in the running kernel's `rmi_smbus`. |
 | 0010 `Input: synaptics-rmi4` let system suspend proceed after a NAK | linux-input | Not yet posted. Uses 0009 when the first NAK occurs at suspend. | Merged and present in the running kernel's `rmi_smbus`. |
 | 0011 `Input: rmi_smbus` reject SMBus block length mismatches | linux-input | Follow-up to [#10](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/10), not yet posted. Rejects oversized replies before they can be interpreted as register data. | The running kernel must reject malformed replies safely. |
-| 0012 `Input: rmi_smbus` let the pad settle before read recovery | linux-input | Tested with commanded resets on the L15. Waits before the first version read and retries configuration once after a NAK if F01 still requires it. | The running kernel handles this recovery path. |
+| 0012 `Input: rmi_smbus` let the pad settle before read recovery | linux-input | Tested with commanded resets on the L15. Waits before the first version read and retries configuration once after a NAK, including a partial configuration. | The running kernel handles this recovery path. |
 
 The whole package is retired once a stock Omarchy or Arch kernel drives the
 pad over SMBus on its own: with the package removed,
