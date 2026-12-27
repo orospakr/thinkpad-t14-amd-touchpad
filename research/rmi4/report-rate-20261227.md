@@ -4,18 +4,15 @@
 LEN0418, Synaptics TM3471-040, firmware 3972352, Fedora
 `7.3.9-300.fc45.x86_64`, SMBus with patches 0008–0010.
 
-## One and two fingers
-
-A and G used Fedora's `rmi_core`. In B, F01 control 0 bit 6 read back
-set before and after motion. H used [this diff](f12-data1.diff) alone.
+F01 bit 6 read back set before and after motion in B, but the interval
+stayed near 15 ms. G used Fedora's `rmi_core`. H changed only the
+[F12 read](f12-data1.diff), keeping stock F01 settings.
 
 ```text
 2026-12-27T03:06:40+08:00 saved=c0 read=40 status=00
 2026-12-27T03:06:59+08:00 saved=c0 read=40 status=00
 
 phase fingers IRQ_Hz SYN_Hz moving_Hz median_ms p95_ms max_ms
-A-stock 1 67.9 67.7 66.5 14.738 15.489 44.245
-A-stock 2 67.9 67.9 67.9 14.735 15.265 15.512
 B-bit6 1 67.68 67.68 66.28 14.7785 15.493 44.236
 B-bit6 2 67.69 67.69 67.69 14.779 15.267 15.734
 G-full 1 68.42 68.42 65.02 14.5055 15.43 44.017
@@ -24,61 +21,39 @@ H-data1 1 136.82 134.82 127.43 7.491 7.564 51.028
 H-data1 2 132.32 132.32 127.12 7.502 8.023 45.001
 ```
 
-Each row covers five seconds of continuous motion with unchanged tracking
-IDs, starting at least 350 ms after contact. `IRQ_Hz` is F12 source 3 in
-`/proc/interrupts`. `SYN_Hz` counts evdev `SYN_REPORT` frames. The last
-four columns use only frames with `ABS_MT_POSITION_X` or `Y` changes,
-counting each frame once. Rates use the first and last timestamps of the
-respective frames.
+Each row covers five seconds of motion with stable tracking IDs, skipping
+the first 350 ms. `IRQ_Hz` counts F12 source 3, `SYN_Hz` all evdev frames.
+The last four columns count only frames with position changes, once per
+frame. The 51 ms gap included four reports without position changes.
 
 ## What changed
 
-The [attention handler](https://github.com/gregkh/linux/blob/v7.3.9/drivers/input/rmi4/rmi_f12.c#L256-L287)
-reads the full 79 bytes but processes only Data1. On this pad that is
-four 8-byte objects at offset zero. Reading 32 bytes instead takes one
-SMBus block rather than three (32 + 32 + 15). The diff checks the transport
-and layout at probe, not the laptop model. It leaves the buffer allocation,
-F01 settings and interrupt status read alone.
-
-Excerpts from a separate layout probe, then the G and H traces respectively:
+The [handler](https://github.com/gregkh/linux/blob/v7.3.9/drivers/input/rmi4/rmi_f12.c#L256-L287)
+requests 79 bytes (32 + 32 + 15) but uses only Data1. All four objects
+fit in the first block. A separate layout probe logged:
 
 ```text
 rmi4_f12 rmi4-00.fn12: L15 prefix trial data1 offset=0 size=32 objects=4 read=32
-
-@frames: 801
-@packet_bytes[2]: 3
-@packet_bytes[79]: 805
-
-@frames: 2203
-@packet_bytes[2]: 6
-@packet_bytes[32]: 2210
 ```
 
-`@packet_bytes` counts logical `rmi_smb_read_block` requests from F12
-entry until IRQ return, not individual bus transactions. Timing covers
-`rmi_irq_fn` entry to return for calls that reached `rmi_f12_attention`.
+Across the G and H traces, the median interval between Host Notify calls
+for address 0x2c fell from 14.68 to 7.34 ms. Median time in `rmi_irq_fn`
+for calls handling F12 fell from 11.59 ms (801 calls) to 5.17 ms (2,203).
+H reported all four slots and 41 TrackPoint relative events.
 
-```text
-trace IRQ_samples median_IRQ_ms p95_IRQ_ms max_IRQ_ms IRQ_ge_8ms F12_entry_to_IRQ_return_median_ms
-timing-G-full.rhEHI37n 801 11.5862 11.841 15.6831 801 10.5421
-timing-H-data1.zSKgGIRe 2203 5.1664 5.3897 6.2374 0 4.0862
-```
-
-H also reported all four slots and 41 TrackPoint relative events. During
-normal use I saw missed taps and occasional unintended zoom while scrolling.
-Some traces show a finger changing to a palm just before lift-off. I could
-reproduce a missed subsequent tap in libinput replay at both 15 and 7.5 ms.
+I saw missed taps in daily use. Fedora's built-in `psmouse` bypasses 0003:
+the stock driver cached doze interval 3. In a separate Data1 trial with
+interval 6 read back, tap frames were still ~7.5 ms apart. A missed tap
+after a palm at lift-off reproduced in libinput replay at both 15 and 7.5 ms.
 
 ## Reproducing the build
 
-Use a clean Linux v7.3.9 tree and matching kernel headers, not this
-repository's older `research/rmi4/src`. From the Linux tree root:
+From a clean Linux v7.3.9 tree with matching headers, set `repo` to this
+repository's path. The diff is outside DKMS and matches by SMBus transport
+and layout, not model. On v7.0, port the guard to the Data1 block and use
+`f12->data1_offset` because `data_offset` has already advanced there.
 
 ```sh
 patch -p1 --fuzz=0 < "$repo/research/rmi4/f12-data1.diff"
 make -C "/lib/modules/$(uname -r)/build" M="$PWD/drivers/input/rmi4" W=1 rmi_core.ko
 ```
-
-Here `repo` is the path to this repository. The diff is outside DKMS.
-For another pad, the useful comparisons are the Data1 offset, size and
-object count, and whether interrupts keep arriving with the shorter read.
