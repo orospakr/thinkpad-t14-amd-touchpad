@@ -41,10 +41,10 @@ for address 0x2c fell from 14.68 to 7.34 ms. Median time in `rmi_irq_fn`
 for calls handling F12 fell from 11.59 ms (801 calls) to 5.17 ms (2,203).
 H reported all four slots and 41 TrackPoint relative events.
 
-I saw missed taps in daily use. Fedora's built-in `psmouse` bypasses 0003:
-the stock driver cached doze interval 3. In a separate Data1 trial with
-interval 6 read back, tap frames were still ~7.5 ms apart. A missed tap
-after a palm at lift-off reproduced in libinput replay at both 15 and 7.5 ms.
+Fedora's built-in `psmouse` bypasses 0003. The stock driver cached doze
+interval 3; a separate trial at 6 still gave ~7.5 ms between tap frames.
+On this L15, a separate libinput fix for palm handling at lift-off resolved
+the missed taps I saw in daily use. I kept the same 130 Hz driver.
 
 ## Reproducing the build
 
