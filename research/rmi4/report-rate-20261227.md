@@ -43,8 +43,12 @@ H reported all four slots and 41 TrackPoint relative events.
 
 Fedora's built-in `psmouse` bypasses 0003. The stock driver cached doze
 interval 3; a separate trial at 6 still gave ~7.5 ms between tap frames.
-On this L15, a separate libinput fix for palm handling at lift-off resolved
-the missed taps I saw in daily use. I kept the same 130 Hz driver.
+
+On this L15 I missed taps after swipes with the F12 change alone. When a
+contact first becomes a palm at lift-off, libinput can miss the release
+and ignore the next tap. This reproduced in replay at both 15 and 7.5 ms.
+The [libinput 1.32.0 diff](libinput-1.32.0-palm-up.diff) fixed that in
+daily use at 130 Hz. It is a separate userspace build, not applied by DKMS.
 
 ## Reproducing the build
 
