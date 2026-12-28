@@ -1,0 +1,14 @@
+--- a/src/evdev-mt-touchpad-tap.c
++++ b/src/evdev-mt-touchpad-tap.c
+@@ -1264,6 +1264,11 @@
+ 				tp_tap_handle_event(tp, t, TAP_EVENT_PALM, time);
+ 				assert(tp->tap.nfingers_down > 0);
+ 				tp->tap.nfingers_down--;
++
++				/* A touch first classified as a palm at lift-off
++				 * won't get another TOUCH_END to release it. */
++				if (t->state == TOUCH_END)
++					tp_tap_handle_event(tp, t, TAP_EVENT_PALM_UP, time);
+ 			}
+ 		} else if (t->state == TOUCH_BEGIN) {
+ 			/* The simple version: if a touch is a thumb on

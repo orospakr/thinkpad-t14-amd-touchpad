@@ -1,0 +1,28 @@
+--- a/drivers/input/rmi4/rmi_f12.c
++++ b/drivers/input/rmi4/rmi_f12.c
+@@ -2,6 +2,7 @@
+ /*
+  * Copyright (c) 2012-2016 Synaptics Incorporated
+  */
++#include <linux/i2c.h>
+ #include <linux/input.h>
+ #include <linux/input/mt.h>
+ #include <linux/rmi.h>
+@@ -500,6 +501,17 @@
+ 			sensor->nbr_fingers = item->num_subpackets;
+ 			sensor->report_abs = 1;
+ 			sensor->attn_size += item->reg_size;
++
++			/*
++			 * F12 attention only consumes Data1. Avoid extra SMBus
++			 * transfers when all objects fit in the first block.
++			 */
++			if (!data_offset && item->reg_size == I2C_SMBUS_BLOCK_MAX &&
++			    item->reg_size == item->num_subpackets * F12_DATA1_BYTES_PER_OBJ &&
++			    sensor->pkt_size > item->reg_size &&
++			    rmi_dev->xport->proto_name &&
++			    !strcmp(rmi_dev->xport->proto_name, "smb"))
++				sensor->pkt_size = item->reg_size;
+ 			break;
+ 
+ 		case 5:
