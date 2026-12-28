@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jiesou <84175239+jiesou@users.noreply.github.com>
+Date: Fri, 26 Dec 2026 01:00:00 +0800
+Subject: [PATCH] Input: rmi_smbus - reject SMBus block length mismatches
+
+After a commanded F01 reset on a ThinkPad L15 Gen 2 AMD, a one-byte
+F01 status read returned 06 00 01 00. This looks like a mapping entry.
+Truncating it to one byte made the recovery path accept 0x06 as status
+and skip reconfiguration.
+
+Require the count programmed in the mapping entry before copying each
+block. Return -EIO on a mismatch, as for a short read. Describe the
+mapping refresh without claiming recovery before the checks and retry.
+
+On the same L15 (TM3471-040, firmware 3972352, Fedora 7.3.9), a test
+build with reset and logging hooks rejected that reply during IRQ
+handling and on two subsequent status reads. Both forced reads returned
+-EIO. The test switched through PS/2 to restore the original modules.
+A userspace replay covered all 1,056 length pairs.
+
+Signed-off-by: jiesou <84175239+jiesou@users.noreply.github.com>
+
+---
+ drivers/input/rmi4/rmi_smbus.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/input/rmi4/rmi_smbus.c b/drivers/input/rmi4/rmi_smbus.c
+index f0ebcb690be3..8124289125b1 100644
+--- a/drivers/input/rmi4/rmi_smbus.c
++++ b/drivers/input/rmi4/rmi_smbus.c
+@@ -211,13 +211,13 @@ static int rmi_smb_read_block_locked(struct rmi_transport_dev *xport,
+ 		if (retval < 0)
+ 			return retval;
+ 
+-		if (retval != block_len)
++		if (retval != block_len) {
+ 			dev_warn_ratelimited(xport->dev,
+ 					     "read %#04x returned %d bytes, expected %d\n",
+ 					     commandcode, retval, block_len);
+-		memcpy(databuff, values, min(retval, block_len));
+-		if (retval < block_len)
+ 			return -EIO;
++		}
++		memcpy(databuff, values, block_len);
+ 
+ 		/* prepare to read next block of bytes */
+ 		cur_len -= block_len;
+@@ -367,7 +367,7 @@ static int rmi_smb_recover(struct rmi_transport_dev *xport, bool suspending)
+ 		goto out;
+ 
+ 	dev_info_ratelimited(xport->dev,
+-			     "SMBus mapping recovered after NAK, F01 status %#04x\n",
++			     "SMBus mapping refreshed after NAK, F01 status %#04x\n",
+ 			     status);
+ 	if (status & RMI_F01_STATUS_FLASH_PROG) {
+ 		ret = -EBUSY;
