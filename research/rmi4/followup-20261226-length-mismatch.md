@@ -246,3 +246,21 @@ real suspend, in this round.
   after the probe marker. All four returned raw version 2 and registered
   both devices. The control did not reproduce the 4/4/4 failure, so this
   does not establish a fix or explain slow boots.
+
+## 2026-12-28. First refresh with F01 already configured
+
+The [review](https://github.com/orospakr/thinkpad-t14-amd-touchpad/pull/11#issuecomment-8123139731)
+asked what happens if the first refresh returns `0x00` but some requested
+interrupts are still masked. The L15 run in F did not record that mask.
+These are simulated inputs, not another hardware reset.
+
+With F01 `0x00` and mask `00 00`, `0e0e9006` returned success from the
+IRQ read without reading or restoring the mask. The revised 0012 ran
+configuration once, verified `c8 00` and completed the IRQ read. With
+`c8 00` already set it logged the mask and skipped configuration.
+
+The replay tried every two-byte mask with `c8 00` requested. Only the
+8,192 supersets skipped configuration. A separate case requested bit 10.
+Mask read errors failed recovery without starting configuration. A NAK
+during configuration still forced one retry outside flash mode, even
+with all IRQ bits set: the mask cannot confirm a failed doze write.

@@ -18,20 +18,25 @@ for flash mode before retrying once. F01 writes the configured bit
 before the doze interval and the remaining functions. A clear status
 bit cannot rule out a partial configuration on this retry.
 
-On Fedora 7.3.9 a temporary hook injected a single -ENXIO on the
-doze interval write during recovery from a commanded reset. F01 then
+Even on the first refresh, skip configuration only if the device
+also has all interrupts requested in fn_irq_bits enabled. Propagate
+mask read errors rather than treating them as a missing bit.
+
+On Fedora 7.3.9 a hook in the previous revision injected -ENXIO on
+the doze interval write during recovery from a commanded reset. F01
 read 0x00. The second configuration restored IRQ mask c8 00 and the
-original IRQ read succeeded. A replay covered 1,056 length pairs and
-persistent failures. Spontaneous resets remain untested.
+original IRQ read succeeded. The new first-refresh check was tested
+in replay with all 65,536 two-byte masks for requested bits c8 00,
+not on hardware. Spontaneous resets remain untested.
 
 Signed-off-by: jiesou <84175239+jiesou@users.noreply.github.com>
 
 ---
- drivers/input/rmi4/rmi_smbus.c | 52 ++++++++++++++--------
- 1 file changed, 34 insertions(+), 18 deletions(-)
+ drivers/input/rmi4/rmi_smbus.c | 72 +++++++++++++++-------
+ 1 file changed, 49 insertions(+), 23 deletions(-)
 
 diff --git a/drivers/input/rmi4/rmi_smbus.c b/drivers/input/rmi4/rmi_smbus.c
-index 8124289125b1..f424725a6bc0 100644
+index 8124289125b1..ca6729153b21 100644
 --- a/drivers/input/rmi4/rmi_smbus.c
 +++ b/drivers/input/rmi4/rmi_smbus.c
 @@ -21,6 +21,7 @@
@@ -77,7 +82,17 @@ index 8124289125b1..f424725a6bc0 100644
  }
  
  static void rmi_smb_clear_state(struct rmi_smb_xport *rmi_smb)
-@@ -313,7 +317,7 @@ static int rmi_smb_check_irqs(struct rmi_transport_dev *xport,
+@@ -298,7 +302,8 @@ static int rmi_smb_reset(struct rmi_transport_dev *xport, u16 reset_addr)
+ }
+ 
+ static int rmi_smb_check_irqs(struct rmi_transport_dev *xport,
+-			      struct rmi_driver_data *data, u8 status)
++			      struct rmi_driver_data *data, u8 status,
++			      bool *enabled)
+ {
+ 	u16 addr = data->f01_container->fd.control_base_addr + 1;
+ 	int len = data->num_of_irq_regs;
+@@ -313,16 +318,17 @@ static int rmi_smb_check_irqs(struct rmi_transport_dev *xport,
  		return -ENOMEM;
  
  	mutex_lock(&data->irq_mutex);
@@ -86,7 +101,18 @@ index 8124289125b1..f424725a6bc0 100644
  	if (ret)
  		goto out;
  
-@@ -332,56 +336,67 @@ out:
+ 	dev_info_ratelimited(xport->dev, "SMBus recovery status %#04x, IRQ mask %*ph\n",
+ 			     status, len, mask);
+ 	/* The core refreshes current_irq_mask from the device during reset. */
++	*enabled = true;
+ 	for_each_set_bit(bit, data->fn_irq_bits, data->irq_count) {
+ 		if (!(mask[bit / BITS_PER_BYTE] & BIT(bit % BITS_PER_BYTE))) {
+-			ret = -EIO;
++			*enabled = false;
+ 			break;
+ 		}
+ 	}
+@@ -332,61 +338,80 @@ out:
  	return ret;
  }
  
@@ -99,6 +125,7 @@ index 8124289125b1..f424725a6bc0 100644
  	struct rmi_device *rmi = xport->rmi_dev;
  	struct rmi_driver_data *data;
 +	bool retried_config = false;
++	bool irqs_enabled;
  	u16 addr;
  	u8 status;
  	int ret;
@@ -145,9 +172,14 @@ index 8124289125b1..f424725a6bc0 100644
  		goto out;
  	}
 -	if (!(status & RMI_F01_STATUS_UNCONFIGURED))
-+	/* F01 sets the configured bit before the remaining writes. */
-+	if (!retried_config && !(status & RMI_F01_STATUS_UNCONFIGURED))
- 		goto out;
+-		goto out;
++
++	/* F01 can report configured before the IRQ mask is restored. */
++	if (!retried_config && !(status & RMI_F01_STATUS_UNCONFIGURED)) {
++		ret = rmi_smb_check_irqs(xport, data, status, &irqs_enabled);
++		if (ret || irqs_enabled)
++			goto out;
++	}
  
  	msleep(RMI_SMB_RESUME_SETTLE_MS);
  	ret = rmi_reset(rmi);
@@ -155,15 +187,25 @@ index 8124289125b1..f424725a6bc0 100644
 +		retried_config = true;
 +		goto refresh;
 +	}
- 	if (ret)
- 		goto out;
- 
--	ret = rmi_smb_read_once(xport, addr, &status, 1);
++	if (ret)
++		goto out;
++
 +	ret = rmi_smb_read_once(xport, addr, &status, 1, NULL);
  	if (ret)
  		goto out;
  
-@@ -396,17 +411,18 @@ out:
+-	ret = rmi_smb_read_once(xport, addr, &status, 1);
++	ret = rmi_smb_check_irqs(xport, data, status, &irqs_enabled);
+ 	if (ret)
+ 		goto out;
+ 
+-	ret = rmi_smb_check_irqs(xport, data, status);
+-	if (!ret && (status & (RMI_F01_STATUS_UNCONFIGURED | RMI_F01_STATUS_FLASH_PROG)))
++	if (!irqs_enabled || (status & (RMI_F01_STATUS_UNCONFIGURED | RMI_F01_STATUS_FLASH_PROG)))
+ 		ret = -EIO;
+ out:
+ 	mutex_unlock(&rmi_smb->recovery_mutex);
+@@ -396,17 +421,18 @@ out:
  static int rmi_smb_read_block(struct rmi_transport_dev *xport, u16 addr,
  			      void *buf, size_t len)
  {
@@ -186,7 +228,7 @@ index 8124289125b1..f424725a6bc0 100644
  }
  
  static const struct rmi_transport_ops rmi_smb_ops = {
-@@ -493,7 +509,7 @@ static int rmi_smb_suspend(struct device *dev)
+@@ -493,7 +519,7 @@ static int rmi_smb_suspend(struct device *dev)
  	ret = rmi_driver_suspend(rmi_smb->xport.rmi_dev, true);
  	if (ret == -ENXIO) {
  		/* The core disabled the IRQ even though suspend failed. */
